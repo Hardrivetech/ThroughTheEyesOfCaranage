@@ -31,6 +31,8 @@ enum class Material : int {
     GrateIndustrial = 16,  // perforated catwalk grating
 
     Portal = 17,  // animated emissive: mission gates, checkpoints
+
+    WaterIce = 18,  // deep slate-blue freezing water with ripples and broken ice floes (procedural, not textured)
 };
 
 inline constexpr int kFirstTexturedMaterial = 11;
@@ -48,7 +50,7 @@ struct MaterialName {
     Material         material;
 };
 
-inline constexpr std::array<MaterialName, 18> kMaterialNames{{
+inline constexpr std::array<MaterialName, 19> kMaterialNames{{
     {"concrete", Material::Concrete},
     {"tile", Material::Tile},
     {"painted_metal", Material::PaintedMetal},
@@ -67,6 +69,7 @@ inline constexpr std::array<MaterialName, 18> kMaterialNames{{
     {"hazard_trim", Material::HazardTrim},
     {"grate_industrial", Material::GrateIndustrial},
     {"portal", Material::Portal},
+    {"water_ice", Material::WaterIce},
 }};
 
 // Whether snow settles on upward-facing surfaces of this material in a level with weather

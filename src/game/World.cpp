@@ -254,7 +254,7 @@ std::optional<GroundHit> World::ground(glm::vec2 p, float maxSurface) const {
         ++stats_.blocksTested;
         const float s = b.surface(p);
         if (s > maxSurface) continue;
-        if (!best || s > best->height) best = GroundHit{s, b.normal()};
+        if (!best || s > best->height) best = GroundHit{s, b.normal(), b.material};
     }
     return best;
 }

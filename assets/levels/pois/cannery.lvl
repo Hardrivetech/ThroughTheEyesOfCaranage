@@ -1,0 +1,57 @@
+# POI: the cannery (a warehouse with a loading bay, a chimney and a silo, about 90 x 70 m).
+# Included by kodiak_island.lvl. Own coordinates; the entrance (the road) is on the +X side.
+#   * door 0   the cold-store door (opens when the guards are cleared);  sector 0  the cannery guards
+#   * named spawn `gate` is on the road just outside
+# The warehouse floor is tile, carved out of the apron. The east wall has an open loading bay as well as the door.
+# Format reference: src/game/Level.hpp.
+
+# ---- Apron, with the warehouse floor carved out ----
+block min=-45,-35 max=45,-22 top=0.3 color=0.40,0.40,0.38 mat=concrete_worn
+block min=-45,22 max=45,35 top=0.3 color=0.40,0.40,0.38 mat=concrete_worn
+block min=-45,-22 max=-35,22 top=0.3 color=0.40,0.40,0.38 mat=concrete_worn
+block min=15,-22 max=45,22 top=0.3 color=0.40,0.40,0.38 mat=concrete_worn
+block min=-35,-22 max=15,22 top=0.3 color=0.38,0.38,0.36 mat=tile
+# ---- The warehouse: walls (the east one has a door and an open loading bay), roof ----
+block min=14,-22 max=15,-3 top=7 color=0.30,0.30,0.32 mat=metal_rusted
+block min=14,3 max=15,9 top=7 color=0.30,0.30,0.32 mat=metal_rusted
+block min=14,16 max=15,22 top=7 color=0.30,0.30,0.32 mat=metal_rusted
+block min=-35,-22 max=-34,22 top=7 color=0.30,0.30,0.32 mat=metal_rusted
+block min=-34,-22 max=14,-21 top=7 color=0.30,0.30,0.32 mat=metal_rusted
+block min=-34,21 max=14,22 top=7 color=0.30,0.30,0.32 mat=metal_rusted
+block min=14,-3 max=15,3 top=6 base=0.3 mat=hazard_trim visible=0 door=0
+block min=14,-3 max=15,3 top=7 base=6 color=0.30,0.30,0.32 mat=metal_rusted
+block min=-35,-22 max=15,22 top=7.8 base=7 color=0.30,0.30,0.30 mat=concrete_worn
+# ---- Inside: conveyor catwalks and machinery (steel and grating: nothing here can collect snow) ----
+block min=-28,-9 max=6,-6.5 top=1 base=0.3 color=0.50,0.50,0.52 mat=grate_industrial
+block min=-28,6.5 max=6,9 top=1 base=0.3 color=0.50,0.50,0.52 mat=grate_industrial
+block min=-20,-1.5 max=-12,1.5 top=3 base=0.3 color=0.30,0.30,0.33 mat=steel
+block min=-4,-1.5 max=4,1.5 top=2.2 base=0.3 color=0.55,0.20,0.14 mat=hazard_trim
+# ---- The chimney (with a red beacon) and the silo ----
+block min=-30,-31 max=-25,-26 top=24 base=0.2 color=0.40,0.38,0.34 mat=concrete_worn
+block min=-28.5,-29.5 max=-26.5,-27.5 top=25.5 base=24 color=3.2,0.2,0.1 mat=emissive
+block min=25,10 max=36,21 top=14 base=0.2 color=0.42,0.42,0.40 mat=concrete_worn
+block min=26.5,11.5 max=34.5,19.5 top=15.2 base=13.9 color=0.30,0.30,0.30 mat=concrete_worn
+# ---- Containers along the loading dock ----
+block min=20,-31 max=32,-28.4 top=2.6 base=0.2 color=0.12,0.30,0.45 mat=metal_rusted
+block min=20,-31 max=32,-28.4 top=5.2 base=2.6 color=0.55,0.18,0.12 mat=metal_rusted
+block min=34,-31 max=44,-28.4 top=2.6 base=0.2 color=0.55,0.42,0.10 mat=metal_rusted
+block min=20,-8 max=28,-7.2 top=1.3 base=0.2 color=0.45,0.34,0.22 mat=metal_rusted
+# ---- Lights ----
+light pos=-12,6.2,0 color=9,8,6 radius=30
+light pos=-26,6.2,12 color=8,7,5 radius=22
+light pos=-24,6.2,-12 color=8,7,5 radius=22
+light pos=30,5,0 color=9,8,6 radius=28
+# ---- The guards (sector 0) ----
+enemy pos=-10,0.3,4 type=melee sector=0
+enemy pos=-22,0.3,-10 type=ranged sector=0
+enemy pos=8,0.3,12 type=melee sector=0
+enemy pos=30,0.3,-14 type=ranged sector=0
+enemy pos=36,0.3,24 type=ranged sector=0
+trigger when=sector_cleared sector=0 do=open_door door=0
+pickup kind=barrel pos=-14,0.75,-3
+pickup kind=bat pos=24,0.36,10 yaw=1.1
+target pos=38,0.3,-20 patrol=3
+# ---- Arrival, checkpoint and prompt ----
+spawn name=gate pos=56,0.02,0 yaw=90
+trigger when=enter min=16,-1,-6 max=44,4,6 do=checkpoint point=30,0.3,0
+trigger when=enter min=46,-1,-8 max=58,4,8 do=prompt time=9 text="THE CANNERY: CLEAR THE WAREHOUSE TO OPEN THE COLD STORE"

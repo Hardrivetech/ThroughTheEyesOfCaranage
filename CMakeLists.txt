@@ -111,6 +111,7 @@ if(CARNAGE_BUILD_TESTS)
         tests/test_include.cpp
         tests/test_materials.cpp
         tests/test_floors.cpp
+        tests/test_island.cpp
         tests/test_save_system.cpp
         tests/test_hud.cpp
         src/game/World.cpp

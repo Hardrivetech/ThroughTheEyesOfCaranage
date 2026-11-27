@@ -69,10 +69,10 @@ TEST_CASE("Every material has a unique name that round-trips", "[material]") {
         CHECK(materialName(m.material) == m.name);
         CHECK(rec::validId(m.name));
     }
-    // Ids 0..17 with no gaps, so the shader can use them as plain integers.
-    CHECK(kMaterialNames.size() == 18);
+    // Ids 0..18 with no gaps, so the shader can use them as plain integers.
+    CHECK(kMaterialNames.size() == 19);
     CHECK(*values.begin() == 0);
-    CHECK(*values.rbegin() == 17);
+    CHECK(*values.rbegin() == 18);
     CHECK_FALSE(materialFromName("marshmallow").has_value());
     CHECK_FALSE(materialFromName("").has_value());
     CHECK_FALSE(materialFromName("Concrete_Worn").has_value());  // names are lower-case
@@ -704,20 +704,19 @@ TEST_CASE("Every portal in the shipped levels has an animated gate frame beside 
     }
 }
 
-TEST_CASE("Moving to textured materials did not change any geometry", "[level][material]") {
-    // Only the look changed: the island still has the same number of blocks per material family
-    // that existed before, and every block keeps its footprint (a regression guard for the rewrite).
+TEST_CASE("The island's basin floor is snow, and no block has a degenerate footprint", "[level][material]") {
+    // The island floor used to be one block (and the first one in the file). It is now cut for the ravine and the
+    // harbour, so look at what is under the player instead: snow on the open ground, flat at height 0.
     const LevelLoad island = loadShipped("kodiak_island");
     REQUIRE(island.clean());
-    const auto blocks = island.level.world.blocks();
-    // The basin floor is the first block, flat at height 0 across the whole basin.
-    REQUIRE_FALSE(blocks.empty());
-    CHECK(blocks[0].material == Material::SnowPacked);
-    CHECK(blocks[0].min == glm::vec2(-500.0f, -1300.0f));
-    CHECK(blocks[0].max == glm::vec2(500.0f, 100.0f));
-    CHECK(blocks[0].topHeight() == 0.0f);
-    // No block ended up with a degenerate footprint.
-    for (const Block& b : blocks) {
+    const World& w = island.level.world;
+    for (const glm::vec2 p : {glm::vec2(100.0f, -100.0f), glm::vec2(-300.0f, -800.0f), glm::vec2(250.0f, 50.0f)}) {
+        const auto g = w.ground(p, 5.0f);
+        REQUIRE(g.has_value());
+        CHECK(g->height == 0.0f);
+        CHECK(g->material == Material::SnowPacked);
+    }
+    for (const Block& b : w.blocks()) {
         CHECK(b.max.x > b.min.x);
         CHECK(b.max.y > b.min.y);
     }

@@ -1,0 +1,59 @@
+# POI: the radar station (a dish on a raised pad and a control hut, about 80 x 70 m).
+# Included by kodiak_island.lvl. Own coordinates; the entrance (the road) is on the +X side.
+#   * door 0   the control-hut door (opens when the guards are cleared);  sector 0  the station guards
+#   * named spawn `gate` is on the road just outside
+# The hut floor is tile and the dish pad is its own slab (0.6 m), both carved out of the apron.
+# Format reference: src/game/Level.hpp.
+
+# ---- Apron, with the dish pad and the hut floor carved out ----
+block min=-40,-35 max=40,-20 top=0.3 color=0.40,0.40,0.38 mat=concrete_worn
+block min=-40,20 max=40,35 top=0.3 color=0.40,0.40,0.38 mat=concrete_worn
+block min=-40,-20 max=-20,20 top=0.3 color=0.40,0.40,0.38 mat=concrete_worn
+block min=20,-20 max=40,-8 top=0.3 color=0.40,0.40,0.38 mat=concrete_worn
+block min=20,8 max=40,20 top=0.3 color=0.40,0.40,0.38 mat=concrete_worn
+block min=20,-8 max=24,8 top=0.3 color=0.40,0.40,0.38 mat=concrete_worn
+block min=38,-8 max=40,8 top=0.3 color=0.40,0.40,0.38 mat=concrete_worn
+block min=-20,-20 max=20,20 top=0.6 color=0.44,0.44,0.42 mat=concrete_worn
+block min=24,-8 max=38,8 top=0.3 color=0.38,0.38,0.36 mat=tile
+# ---- The dish: a tower, a plate and a cap, with a red beacon on top ----
+block min=-3,-3 max=3,3 top=12 base=0.5 color=0.30,0.30,0.32 mat=steel
+block min=-14,-14 max=14,14 top=14 base=12 color=0.62,0.62,0.66 mat=steel
+block min=-9,-9 max=9,9 top=15.2 base=13.9 color=0.55,0.55,0.58 mat=steel
+block min=-0.5,-0.5 max=0.5,0.5 top=20 base=15.1 color=3.2,0.2,0.1 mat=emissive
+block min=-12,-12 max=-10,-10 top=12 base=0.5 color=0.45,0.12,0.08 mat=hazard_trim
+block min=10,-12 max=12,-10 top=12 base=0.5 color=0.45,0.12,0.08 mat=hazard_trim
+block min=-12,10 max=-10,12 top=12 base=0.5 color=0.45,0.12,0.08 mat=hazard_trim
+block min=10,10 max=12,12 top=12 base=0.5 color=0.45,0.12,0.08 mat=hazard_trim
+# ---- The control hut ----
+block min=37,-8 max=38,-2 top=3.6 color=0.30,0.30,0.32 mat=metal_rusted
+block min=37,2 max=38,8 top=3.6 color=0.30,0.30,0.32 mat=metal_rusted
+block min=24,-8 max=25,8 top=3.6 color=0.30,0.30,0.32 mat=metal_rusted
+block min=25,-8 max=37,-7 top=3.6 color=0.30,0.30,0.32 mat=metal_rusted
+block min=25,7 max=37,8 top=3.6 color=0.30,0.30,0.32 mat=metal_rusted
+block min=37,-2 max=38,2 top=2.6 base=0.3 mat=hazard_trim visible=0 door=0
+block min=37,-2 max=38,2 top=3.6 base=2.6 color=0.30,0.30,0.32 mat=metal_rusted
+block min=24,-8 max=38,8 top=4.2 base=3.6 color=0.30,0.30,0.30 mat=concrete_worn
+block min=26,-5 max=28,-3 top=1.1 base=0.3 color=0.25,0.25,0.28 mat=steel
+# ---- Cover ----
+block min=-38,-30 max=-26,-27.4 top=2.6 base=0.2 color=0.55,0.18,0.12 mat=metal_rusted
+block min=-38,27.4 max=-26,30 top=2.6 base=0.2 color=0.12,0.30,0.45 mat=metal_rusted
+block min=28,18 max=36,18.8 top=1.3 base=0.2 color=0.45,0.34,0.22 mat=metal_rusted
+block min=28,-18.8 max=36,-18 top=1.3 base=0.2 color=0.45,0.34,0.22 mat=metal_rusted
+# ---- Lights ----
+light pos=0,10,24 color=9,8,6 radius=32
+light pos=0,10,-24 color=9,8,6 radius=32
+light pos=31,3.3,0 color=8,7,5 radius=14
+light pos=0,16,0 color=9,1.5,1 radius=26
+# ---- The guards (sector 0) ----
+enemy pos=-26,0.3,8 type=melee sector=0
+enemy pos=16,0.3,24 type=ranged sector=0
+enemy pos=18,0.3,-24 type=melee sector=0
+enemy pos=-30,0.3,-12 type=ranged sector=0
+trigger when=sector_cleared sector=0 do=open_door door=0
+pickup kind=barrel pos=-30,0.75,0
+pickup kind=pipe pos=22,0.36,26 yaw=2
+target pos=34,0.3,26
+# ---- Arrival, checkpoint and prompt ----
+spawn name=gate pos=46,0.02,0 yaw=90
+trigger when=enter min=39,-1,-6 max=41,4,6 do=checkpoint point=39.5,0.3,0
+trigger when=enter min=41,-1,-12 max=52,4,12 do=prompt time=9 text="THE RADAR STATION: CLEAR THE GROUNDS TO OPEN THE CONTROL HUT"

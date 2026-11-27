@@ -38,7 +38,7 @@ namespace carnage {
 //   enemy   pos=x,y,z type=melee|ranged [sector=<id>]
 //   pickup  kind=pipe|bat|barrel pos=x,y,z [yaw=rad]
 //   trigger when=enter min=x,y,z max=x,y,z | when=sector_cleared sector=<id>
-//           do=open_door door=<id> | do=checkpoint point=x,y,z | do=complete
+//           do=open_door door=<id> | do=checkpoint point=x,y,z | do=complete | do=respawn
 //           | do=prompt text="..." [time=sec] [clear_on=jump|slide|vault|wall_run|fire|grab|throw]
 //           | do=portal level=<id> [spawn=<name>]
 //

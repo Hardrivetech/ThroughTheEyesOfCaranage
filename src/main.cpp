@@ -987,6 +987,14 @@ int main() {
                     case TriggerAction::Portal:
                         portal = {te.target, te.targetSpawn};  // acted on after the loop: it replaces the level
                         break;
+                    case TriggerAction::Respawn:
+                        // A hazard (freezing sea): back to the last checkpoint, keeping health and the level state.
+                        player.respawn(checkpoint.current().pos);
+                        camera.face(checkpoint.current().yaw);
+                        trauma.add(0.6f);
+                        audio::play(audio::Sfx::Land, 0.8f);
+                        say("FREEZING WATER - BACK AT THE CHECKPOINT");
+                        break;
                 }
             }
             if (portal) {

@@ -246,8 +246,29 @@ vec3 portalColor(vec3 p, vec3 n, vec3 V, vec3 base) {
     return base * (0.9 + 1.4 * band * band + 0.4 * scan + 1.2 * rim) * flick;
 }
 
+// Freezing sea: deep slate-blue, very smooth (so it mirrors the sky), with slow ripples and patches of
+// broken ice floes that are rougher and paler. The block colour tints the water around neutral (0.6).
+Surface waterIce(vec3 p, vec3 n, vec3 col) {
+    vec3 flow = vec3(uTime * 0.35, 0.0, uTime * 0.22);
+    vec3 ripple = noiseGrad(p + flow, 0.9) * 0.06 + noiseGrad(p - flow * 1.7, 3.1) * 0.03;
+    float floe  = smoothstep(0.60, 0.70, fbm(p * 0.045 + 7.0));
+
+    vec3 water = vec3(0.012, 0.030, 0.048) * clamp(col / 0.6, 0.0, 2.0);
+    vec3 ice   = vec3(0.55, 0.66, 0.75) * (0.85 + 0.20 * fbm(p * 0.6));
+
+    Surface s;
+    s.albedo   = mix(water, ice, floe);
+    s.rough    = mix(0.045, 0.40, floe);
+    s.metal    = 0.0;
+    s.ao       = 1.0;
+    s.n        = bump(n, ripple * (1.0 - floe));
+    s.emissive = vec3(0.0);
+    return s;
+}
+
 Surface surfaceFor(int mat, vec3 p, vec3 n, vec3 col) {
     Surface s;
+    if (mat == M_WATER_ICE) return waterIce(p, n, col);
     if (mat == M_CONCRETE) return concrete(p, n, col);
     if (mat == M_TILE)     return tile(p, n, col);
     if (mat == M_PAINTED)  return paintedMetal(p, n, col);

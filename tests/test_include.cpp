@@ -901,8 +901,9 @@ TEST_CASE("kodiak_island loads cleanly and composes its POIs", "[island][include
     const LevelData& L = r.level;
 
     CHECK(L.name == "kodiak_island");
-    CHECK(L.includedFiles == std::vector<std::string>{"levels/pois/docks.lvl", "levels/pois/relay_tower.lvl"});
-    CHECK(L.world.doorIds() == std::vector<int>{10, 20});            // each POI's door 0, shifted apart
+    CHECK(L.includedFiles == std::vector<std::string>{"levels/pois/docks.lvl", "levels/pois/relay_tower.lvl", "levels/pois/fuel_depot.lvl",
+                                                      "levels/pois/cannery.lvl", "levels/pois/radar_station.lvl", "levels/pois/old_bunker.lvl"});
+    CHECK(L.world.doorIds() == std::vector<int>{10, 20, 30, 40, 50, 60});   // each POI's door 0, shifted apart
     CHECK(L.hasSpawn("dock_landing"));
     CHECK(L.hasSpawn("relay_gate"));
     CHECK(L.hasSpawn("from_level01_escape"));
@@ -910,7 +911,7 @@ TEST_CASE("kodiak_island loads cleanly and composes its POIs", "[island][include
 
     std::set<int> sectors;
     for (const EnemySpawn& e : L.enemies) if (e.sector >= 0) sectors.insert(e.sector);
-    CHECK(sectors == std::set<int>{0, 1});                           // the docks' guards and the tower's
+    CHECK(sectors == std::set<int>{0, 1, 2, 3, 4, 5});               // one guard sector per POI
     CHECK(L.enemies.size() >= 12);                                   // a real population to put to sleep
     CHECK(L.world.lights().size() > 15);                             // more lights than the renderer can use at once
 

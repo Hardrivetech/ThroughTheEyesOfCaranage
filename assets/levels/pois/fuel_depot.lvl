@@ -1,0 +1,61 @@
+# POI: the fuel depot (a tank farm and a pump office, about 80 x 64 m). Included by kodiak_island.lvl.
+
+# Written in its OWN coordinates: the origin is the middle of the yard and the entrance (the road) is on the +X side.
+#   * door 0   the pump office door (opens when the guards are cleared);  sector 0  the yard guards
+#   * named spawn `gate` is on the road just outside the yard
+# The pump office floor is carved out of the apron and is tile, so snow never settles indoors; no two top faces share a plane.
+# Format reference: src/game/Level.hpp.
+
+# ---- Apron, with the office floor carved out ----
+block min=-40,-32 max=40,-12 top=0.3 color=0.40,0.40,0.38 mat=concrete_worn
+block min=-40,12 max=40,32 top=0.3 color=0.40,0.40,0.38 mat=concrete_worn
+block min=-40,-12 max=10,12 top=0.3 color=0.40,0.40,0.38 mat=concrete_worn
+block min=30,-12 max=40,12 top=0.3 color=0.40,0.40,0.38 mat=concrete_worn
+block min=10,-12 max=30,12 top=0.3 color=0.38,0.38,0.36 mat=tile
+# ---- Pump office: walls, a roof, and a door facing the road ----
+block min=29,-12 max=30,-3 top=4 color=0.30,0.30,0.32 mat=metal_rusted
+block min=29,3 max=30,12 top=4 color=0.30,0.30,0.32 mat=metal_rusted
+block min=10,-12 max=11,12 top=4 color=0.30,0.30,0.32 mat=metal_rusted
+block min=11,-12 max=29,-11 top=4 color=0.30,0.30,0.32 mat=metal_rusted
+block min=11,11 max=29,12 top=4 color=0.30,0.30,0.32 mat=metal_rusted
+block min=29,-3 max=30,3 top=3 base=0.3 mat=hazard_trim visible=0 door=0
+block min=29,-3 max=30,3 top=4 base=3 color=0.30,0.30,0.32 mat=metal_rusted
+block min=10,-12 max=30,12 top=4.6 base=4 color=0.30,0.30,0.30 mat=concrete_worn
+# ---- Tanks (a dome cap on each), with a pipe run between them ----
+block min=-32,-26 max=-17,-11 top=11 base=0.2 color=0.55,0.22,0.16 mat=metal_rusted
+block min=-30.5,-24.5 max=-18.5,-12.5 top=12.2 base=10.9 color=0.40,0.40,0.38 mat=concrete_worn
+block min=-32,11 max=-17,26 top=11 base=0.2 color=0.55,0.22,0.16 mat=metal_rusted
+block min=-30.5,12.5 max=-18.5,24.5 top=12.2 base=10.9 color=0.40,0.40,0.38 mat=concrete_worn
+block min=-13,-26 max=-3,-16 top=8 base=0.2 color=0.55,0.22,0.16 mat=metal_rusted
+block min=-11.5,-24.5 max=-4.5,-17.5 top=9.2 base=7.9 color=0.40,0.40,0.38 mat=concrete_worn
+block min=-13,16 max=-3,26 top=8 base=0.2 color=0.55,0.22,0.16 mat=metal_rusted
+block min=-11.5,17.5 max=-4.5,24.5 top=9.2 base=7.9 color=0.40,0.40,0.38 mat=concrete_worn
+block min=-17,-1 max=10,1 top=1.5 base=0.2 color=0.30,0.27,0.22 mat=metal_rusted
+block min=-1,-6 max=1,-1 top=0.9 base=0.2 color=0.30,0.27,0.22 mat=metal_rusted
+block min=-1,1 max=1,6 top=0.9 base=0.2 color=0.30,0.27,0.22 mat=metal_rusted
+# ---- Cover: shipping containers (one stacked) and barricades ----
+block min=2,-30 max=14,-27.4 top=2.6 base=0.2 color=0.55,0.18,0.12 mat=metal_rusted
+block min=2,-30 max=14,-27.4 top=5.2 base=2.6 color=0.12,0.30,0.45 mat=metal_rusted
+block min=-12,27.4 max=0,30 top=2.6 base=0.2 color=0.55,0.42,0.10 mat=metal_rusted
+block min=18,16 max=26,16.8 top=1.3 base=0.2 color=0.45,0.34,0.22 mat=metal_rusted
+block min=18,-16.8 max=26,-16 top=1.3 base=0.2 color=0.45,0.34,0.22 mat=metal_rusted
+# ---- Lights ----
+light pos=0,8,0 color=9,8,6 radius=34
+light pos=-24,13,0 color=8,7,5 radius=26
+light pos=20,5.5,14 color=8,7,5 radius=20
+light pos=36,4.5,0 color=3.2,2.4,0.3 radius=14
+# ---- The yard guards (sector 0). Clearing them opens the office door ----
+enemy pos=-6,0.3,6 type=melee sector=0
+enemy pos=-22,0.3,0 type=ranged sector=0
+enemy pos=4,0.3,-14 type=melee sector=0
+enemy pos=24,0.3,20 type=ranged sector=0
+trigger when=sector_cleared sector=0 do=open_door door=0
+# ---- Explosive barrels, a pipe and a target ----
+pickup kind=barrel pos=-8,0.75,-8
+pickup kind=barrel pos=-24,0.75,0
+pickup kind=pipe pos=16,0.36,-20 yaw=0.7
+target pos=34,0.3,18 patrol=3
+# ---- Arrival, checkpoint and prompt ----
+spawn name=gate pos=46,0.02,0 yaw=90
+trigger when=enter min=31,-1,-8 max=40,4,8 do=checkpoint point=36,0.3,0
+trigger when=enter min=41,-1,-10 max=52,4,10 do=prompt time=9 text="THE FUEL DEPOT: CLEAR THE YARD TO OPEN THE PUMP OFFICE. SHOOT A BARREL FOR A BLAST"

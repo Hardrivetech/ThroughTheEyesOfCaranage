@@ -42,6 +42,7 @@ struct Block {
 struct GroundHit {
     float     height;
     glm::vec3 normal;
+    Material  material = Material::Concrete;  // what the surface is made of (vehicles grip differently on snow and tarmac)
 };
 
 struct WallHit {

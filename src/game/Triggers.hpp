@@ -11,7 +11,7 @@ namespace carnage {
 // Lightweight objective triggers. Pure data + logic (no world, audio or
 // rendering), so enter / sector-cleared behaviour is unit-testable.
 enum class TriggerCondition { PlayerEnters, SectorCleared };
-enum class TriggerAction    { OpenDoor, Checkpoint, Complete, Prompt, Portal };
+enum class TriggerAction    { OpenDoor, Checkpoint, Complete, Prompt, Portal, Respawn };
 
 struct TriggerVolume {
     glm::vec3        min{0.0f};
@@ -27,6 +27,7 @@ struct TriggerVolume {
     std::string      target;          // Portal: level id to load
     std::string      targetSpawn;     // Portal: named spawn point there ("" = its default)
     bool             fired     = false;
+    bool             repeats   = false;  // fires every time it is met, not once (the shoreline hazard)
 
     bool contains(glm::vec3 p) const {
         return p.x >= min.x && p.x <= max.x && p.y >= min.y && p.y <= max.y &&
@@ -64,7 +65,7 @@ public:
                                  ? t.contains(playerFeet)
                                  : aliveInSector(t.sector) <= 0;
             if (!met) continue;
-            t.fired = true;
+            if (!t.repeats) t.fired = true;
             events_.push_back({t.action, t.condition, t.param, t.point, t.text, t.time, t.clearOn, t.target, t.targetSpawn});
         }
         return events_;

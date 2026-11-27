@@ -1,20 +1,27 @@
-# Kodiak Island - the open basin. The post-escape destination: one contiguous map about
-# 1 km x 1.4 km, built from a base terrain plus modular points of interest (POIs).
-#
-# There is NO streaming: the whole basin is one level, kept cheap by the World broadphase grid
-# (queries touch only nearby blocks), distance-based enemy sleeping (far enemies do not think),
-# and per-frame light culling. `environment` below sets fog thick enough to hide the far clip.
-#
+# Kodiak Island - the open basin. The post-escape destination: one contiguous map about 1 km x 1.4 km of land, ringed by
+# stepped coastal rock and a freezing sea, built from a base terrain plus modular points of interest (POIs).
+
+# There is NO streaming: the whole island is one level, kept cheap by the World broadphase grid (queries touch only nearby
+# blocks), distance-based enemy sleeping (far enemies do not think), and per-frame light culling. `environment` below sets
+# fog thick enough to hide the far clip.
+
 # Layout (north is -Z; the beach where you arrive is at z = +60):
-#
-#   z = -1050  RELAY TOWER   (pois/relay_tower.lvl, west of the road)
-#   z = -720   east ridge  /  z = -400 west ridge
-#   z = -300   DOCKS         (pois/docks.lvl, east coast, turned 270 degrees so the sea is to the east)
-#   z =  +60   the beach: arrival, and a gate back to the hub
-#
-# Each POI is a separate file in its own coordinates, placed with an `include` record. Door and
-# sector ids are global, so each include gets its own door_offset / sector_offset, and a prefix
-# for its named spawns (dock_landing, relay_gate). Reserved sites for more POIs are marked below.
+
+#    z = -1150  RADAR STATION  (pois/radar_station.lvl, west of the road)
+#    z = -1050  RELAY TOWER    (pois/relay_tower.lvl, west of the road)
+#    z =  -900  CANNERY        (pois/cannery.lvl, off the east service road)
+#    z =  -650  FUEL DEPOT     (pois/fuel_depot.lvl, west of the road)
+#    z =  -550  the FROZEN RAVINE cuts the island east-west; two bridges cross it (the main road, the east service road)
+#    z =  -460  OLD BUNKER     (pois/old_bunker.lvl, a hillside east of the road)
+#    z =  -300  DOCKS          (pois/docks.lvl, a harbour on the east coast)
+#    z =   +60  the beach: arrival, and a gate back to the hub
+
+# The coast is stepped rock (jagged, no two neighbours alike) dropping to a freezing sea. Anyone who steps off the edge, and
+# anything that ends up in the sea, is put back at the last checkpoint by the respawn volumes near the end of this file.
+
+# Every drawn top face is at its own height: roads sit 2 cm above the ground, overlays are carved, and tests
+# (tests/test_floors.cpp, tests/test_island.cpp) fail if two top faces become coplanar or an interior floor can collect snow.
+# Door and sector ids are global, so each include gets its own door_offset / sector_offset and a prefix for its spawns.
 # Format reference: src/game/Level.hpp.
 
 level name=kodiak_island
@@ -24,43 +31,454 @@ spawn pos=0,0,60 yaw=0
 spawn name=from_level01_escape pos=0,0,60 yaw=0
 spawn name=from_kodiak_hub pos=10,0,52 yaw=0
 
-# ---- Terrain: the basin floor and the cliffs around it (X -500..500, Z -1300..100) -------------
-block min=-500,-1300 max=500,100 top=0 mat=snow_packed
-block min=-520,-1320 max=-500,120 top=45 color=0.20,0.22,0.24 mat=concrete_worn
-block min=500,-1320 max=520,120 top=45 color=0.20,0.22,0.24 mat=concrete_worn
-block min=-500,-1320 max=500,-1300 top=45 color=0.20,0.22,0.24 mat=concrete_worn
-block min=-500,100 max=500,120 top=45 color=0.20,0.22,0.24 mat=concrete_worn
+# ---- The sea: one big slab of freezing water. Its top is y = -6; the island and the coast stand in it ----
+block min=-1600,-2500 max=1600,1100 top=-6 base=-6.6 mat=water_ice
 
-# ---- Roads: the main road north, and spurs to the two POIs. Each sits 2 cm above the ground (top=0.02): two top faces at the
-#      same height would z-fight (flicker and tear), and 2 cm is far below the 0.4 m step height, so walking onto a road at sprint
-#      speed is smooth. No two road slabs overlap either; a test (tests/test_floors.cpp) fails if any two top faces become coplanar. ----
-block min=-5,-1250 max=5,85 top=0.02 mat=asphalt_wet
-block min=5,-305 max=380,-295 top=0.02 mat=asphalt_wet
+# ---- Ground: the basin floor (X -500..500, Z -1300..100), cut for the frozen ravine (z -565..-535) and the east harbour ----
+block min=-500,-1300 max=500,-565 top=0 base=-6.2 mat=snow_packed
+block min=-500,-535 max=500,-360 top=0 base=-6.2 mat=snow_packed
+block min=-500,-240 max=500,100 top=0 base=-6.2 mat=snow_packed
+block min=-500,-360 max=430,-240 top=0 base=-6.2 mat=snow_packed
+# ---- The frozen creek bed in the ravine (3.5 m down), with ice ramps up both banks ----
+block min=-500,-565 max=500,-535 top=-3.5 base=-6.2 mat=water_ice
+block min=-380,-565 max=-366,-545 h0=0 h1=-3.5 axis=z base=-6.2 color=0.55,0.62,0.68 mat=snow_packed
+block min=120,-565 max=134,-545 h0=0 h1=-3.5 axis=z base=-6.2 color=0.55,0.62,0.68 mat=snow_packed
+block min=410,-565 max=424,-545 h0=0 h1=-3.5 axis=z base=-6.2 color=0.55,0.62,0.68 mat=snow_packed
+block min=-340,-555 max=-326,-535 h0=-3.5 h1=0 axis=z base=-6.2 color=0.55,0.62,0.68 mat=snow_packed
+block min=150,-555 max=164,-535 h0=-3.5 h1=0 axis=z base=-6.2 color=0.55,0.62,0.68 mat=snow_packed
+block min=440,-555 max=454,-535 h0=-3.5 h1=0 axis=z base=-6.2 color=0.55,0.62,0.68 mat=snow_packed
+
+# ---- The coast: stepped, jagged ledges (each 1.5 m lower than the last) dropping into the sea ----
+# Each side is cut into segments whose ledge widths differ, so the shoreline is ragged. The top step is snow, the rest rock;
+# they stand in the sea (base -6.2), so there is no gap under the island.
+block min=-516.186,-1300 max=-500,-1250.893 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=-530.418,-1300 max=-516.186,-1250.893 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=-553.824,-1300 max=-530.418,-1250.893 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=-518.297,-1250.893 max=-500,-1197.885 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=-541.635,-1250.893 max=-518.297,-1197.885 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=-555.924,-1250.893 max=-541.635,-1197.885 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=-514.587,-1197.885 max=-500,-1147.289 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=-525.065,-1197.885 max=-514.587,-1147.289 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=-549.742,-1197.885 max=-525.065,-1147.289 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=-512.653,-1147.289 max=-500,-1076.926 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=-536.568,-1147.289 max=-512.653,-1076.926 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=-556.958,-1147.289 max=-536.568,-1076.926 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=-523.417,-1076.926 max=-500,-1024.405 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=-545.291,-1076.926 max=-523.417,-1024.405 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=-556.165,-1076.926 max=-545.291,-1024.405 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=-520.268,-1024.405 max=-500,-950.431 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=-538.344,-1024.405 max=-520.268,-950.431 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=-558.681,-1024.405 max=-538.344,-950.431 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=-523.967,-950.431 max=-500,-882.088 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=-540.607,-950.431 max=-523.967,-882.088 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=-551.158,-950.431 max=-540.607,-882.088 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=-524.572,-882.088 max=-500,-833.148 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=-545.578,-882.088 max=-524.572,-833.148 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=-558.281,-882.088 max=-545.578,-833.148 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=-525.218,-833.148 max=-500,-756.991 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=-537.385,-833.148 max=-525.218,-756.991 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=-558.826,-833.148 max=-537.385,-756.991 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=-519.325,-756.991 max=-500,-693.644 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=-541.809,-756.991 max=-519.325,-693.644 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=-556.337,-756.991 max=-541.809,-693.644 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=-520.429,-693.644 max=-500,-616.067 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=-539.772,-693.644 max=-520.429,-616.067 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=-563.937,-693.644 max=-539.772,-616.067 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=-525.811,-616.067 max=-500,-560.073 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=-540.202,-616.067 max=-525.811,-560.073 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=-551.476,-616.067 max=-540.202,-560.073 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=-513.327,-560.073 max=-500,-507.025 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=-523.671,-560.073 max=-513.327,-507.025 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=-544.403,-560.073 max=-523.671,-507.025 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=-512.651,-507.025 max=-500,-441.036 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=-526.806,-507.025 max=-512.651,-441.036 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=-541.246,-507.025 max=-526.806,-441.036 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=-516.055,-441.036 max=-500,-379.721 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=-526.223,-441.036 max=-516.055,-379.721 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=-545.952,-441.036 max=-526.223,-379.721 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=-524.383,-379.721 max=-500,-328.371 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=-547.916,-379.721 max=-524.383,-328.371 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=-570.398,-379.721 max=-547.916,-328.371 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=-524.703,-328.371 max=-500,-264.932 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=-538.854,-328.371 max=-524.703,-264.932 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=-555.676,-328.371 max=-538.854,-264.932 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=-516.11,-264.932 max=-500,-190.603 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=-527.497,-264.932 max=-516.11,-190.603 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=-538.142,-264.932 max=-527.497,-190.603 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=-521.806,-190.603 max=-500,-121.822 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=-532.39,-190.603 max=-521.806,-121.822 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=-543.616,-190.603 max=-532.39,-121.822 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=-523.779,-121.822 max=-500,-54.134 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=-547.392,-121.822 max=-523.779,-54.134 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=-566.544,-121.822 max=-547.392,-54.134 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=-516.705,-54.134 max=-500,1.902 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=-527.431,-54.134 max=-516.705,1.902 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=-545.015,-54.134 max=-527.431,1.902 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=-524.898,1.902 max=-500,58.162 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=-538.649,1.902 max=-524.898,58.162 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=-558.127,1.902 max=-538.649,58.162 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=-516.791,58.162 max=-500,100 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=-534.337,58.162 max=-516.791,100 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=-549.114,58.162 max=-534.337,100 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=500,-1300 max=512.508,-1234.788 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=512.508,-1300 max=523.9,-1234.788 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=523.9,-1300 max=538.958,-1234.788 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=500,-1234.788 max=523.722,-1158.312 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=523.722,-1234.788 max=544.666,-1158.312 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=544.666,-1234.788 max=560.482,-1158.312 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=500,-1158.312 max=519.039,-1087.649 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=519.039,-1158.312 max=535.293,-1087.649 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=535.293,-1158.312 max=557.391,-1087.649 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=500,-1087.649 max=522.877,-1023.655 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=522.877,-1087.649 max=537.161,-1023.655 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=537.161,-1087.649 max=553.165,-1023.655 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=500,-1023.655 max=519.88,-974.761 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=519.88,-1023.655 max=543.538,-974.761 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=543.538,-1023.655 max=561.851,-974.761 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=500,-974.761 max=525.113,-902.545 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=525.113,-974.761 max=547.353,-902.545 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=547.353,-974.761 max=572.866,-902.545 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=500,-902.545 max=513.413,-840.609 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=513.413,-902.545 max=534.929,-840.609 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=534.929,-902.545 max=545.999,-840.609 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=500,-840.609 max=521.371,-768.379 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=521.371,-840.609 max=543.528,-768.379 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=543.528,-840.609 max=569.059,-768.379 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=500,-768.379 max=516.451,-712.237 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=516.451,-768.379 max=538.075,-712.237 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=538.075,-768.379 max=561.163,-712.237 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=500,-712.237 max=524.268,-637.484 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=524.268,-712.237 max=544.441,-637.484 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=544.441,-712.237 max=561.655,-637.484 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=500,-637.484 max=516.943,-573.251 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=516.943,-637.484 max=531.453,-573.251 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=531.453,-637.484 max=549.721,-573.251 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=500,-573.251 max=514.944,-512.329 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=514.944,-573.251 max=535.527,-512.329 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=535.527,-573.251 max=553.926,-512.329 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=500,-512.329 max=521.125,-457.998 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=521.125,-512.329 max=534.311,-457.998 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=534.311,-512.329 max=545.047,-457.998 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=500,-457.998 max=513.258,-406.053 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=513.258,-457.998 max=534.36,-406.053 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=534.36,-457.998 max=551.712,-406.053 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=500,-406.053 max=523.988,-360 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=523.988,-406.053 max=536.317,-360 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=536.317,-406.053 max=551.569,-360 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=500,-240 max=523.436,-164.151 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=523.436,-240 max=543.22,-164.151 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=543.22,-240 max=566.202,-164.151 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=500,-164.151 max=512.083,-88.276 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=512.083,-164.151 max=535.586,-88.276 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=535.586,-164.151 max=546.478,-88.276 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=500,-88.276 max=512.368,-27.138 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=512.368,-88.276 max=526.273,-27.138 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=526.273,-88.276 max=543.182,-27.138 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=500,-27.138 max=527.712,44.709 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=527.712,-27.138 max=548.413,44.709 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=548.413,-27.138 max=562.834,44.709 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=500,44.709 max=518.454,100 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=518.454,44.709 max=529.049,100 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=529.049,44.709 max=553.09,100 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=-500,-1315.273 max=-451.95,-1300 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=-500,-1337.243 max=-451.95,-1315.273 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=-500,-1361.776 max=-451.95,-1337.243 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=-451.95,-1317.888 max=-378.166,-1300 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=-451.95,-1337.813 max=-378.166,-1317.888 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=-451.95,-1356.454 max=-378.166,-1337.813 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=-378.166,-1312.311 max=-302.009,-1300 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=-378.166,-1330.427 max=-302.009,-1312.311 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=-378.166,-1342.423 max=-302.009,-1330.427 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=-302.009,-1319.682 max=-251.414,-1300 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=-302.009,-1335.961 max=-251.414,-1319.682 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=-302.009,-1354.815 max=-251.414,-1335.961 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=-251.414,-1314.283 max=-185.979,-1300 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=-251.414,-1325.875 max=-185.979,-1314.283 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=-251.414,-1351.465 max=-185.979,-1325.875 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=-185.979,-1313.642 max=-111.707,-1300 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=-185.979,-1329.081 max=-111.707,-1313.642 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=-185.979,-1347.701 max=-111.707,-1329.081 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=-111.707,-1318.776 max=-45.952,-1300 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=-111.707,-1335.439 max=-45.952,-1318.776 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=-111.707,-1356.845 max=-45.952,-1335.439 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=-45.952,-1327.141 max=14.166,-1300 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=-45.952,-1351.057 max=14.166,-1327.141 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=-45.952,-1362.549 max=14.166,-1351.057 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=14.166,-1316.208 max=69.224,-1300 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=14.166,-1327.301 max=69.224,-1316.208 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=14.166,-1340.196 max=69.224,-1327.301 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=69.224,-1312.682 max=141.484,-1300 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=69.224,-1331.35 max=141.484,-1312.682 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=69.224,-1351.714 max=141.484,-1331.35 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=141.484,-1318.117 max=197.546,-1300 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=141.484,-1336.545 max=197.546,-1318.117 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=141.484,-1349.598 max=197.546,-1336.545 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=197.546,-1321.618 max=259.65,-1300 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=197.546,-1337.237 max=259.65,-1321.618 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=197.546,-1359.154 max=259.65,-1337.237 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=259.65,-1322.198 max=336.997,-1300 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=259.65,-1334.23 max=336.997,-1322.198 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=259.65,-1353.931 max=336.997,-1334.23 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=336.997,-1319.56 max=388.409,-1300 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=336.997,-1341.214 max=388.409,-1319.56 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=336.997,-1361.106 max=388.409,-1341.214 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=388.409,-1319.524 max=450.424,-1300 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=388.409,-1339.215 max=450.424,-1319.524 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=388.409,-1352.014 max=450.424,-1339.215 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+block min=450.424,-1313.533 max=500,-1300 top=-1.5 base=-6.2 color=0.60,0.62,0.64 mat=snow_packed
+block min=450.424,-1331.865 max=500,-1313.533 top=-3 base=-6.2 color=0.25,0.27,0.28 mat=concrete_worn
+block min=450.424,-1350.908 max=500,-1331.865 top=-4.5 base=-6.2 color=0.20,0.22,0.24 mat=concrete_worn
+# ---- The beach in the south: shallow 0.35 m steps, so they can be walked down, into the water ----
+block min=-500,100 max=500,106 top=-0.35 base=-6.2 color=0.62,0.64,0.66 mat=snow_packed
+block min=-500,106 max=500,112 top=-0.7 base=-6.2 color=0.62,0.64,0.66 mat=snow_packed
+block min=-500,112 max=500,118 top=-1.05 base=-6.2 color=0.62,0.64,0.66 mat=snow_packed
+block min=-500,118 max=500,124 top=-1.4 base=-6.2 color=0.62,0.64,0.66 mat=snow_packed
+block min=-500,124 max=500,130 top=-1.75 base=-6.2 color=0.62,0.64,0.66 mat=snow_packed
+block min=-500,130 max=500,136 top=-2.1 base=-6.2 color=0.62,0.64,0.66 mat=snow_packed
+block min=-500,136 max=500,142 top=-2.45 base=-6.2 color=0.62,0.64,0.66 mat=snow_packed
+block min=-500,142 max=500,148 top=-2.8 base=-6.2 color=0.62,0.64,0.66 mat=snow_packed
+
+# ---- Headlands: stepped rock masses at the four corners that frame the island against the sea ----
+block min=-640,-1420 max=-500,-1300 top=9 base=-6.2 color=0.24,0.26,0.27 mat=concrete_worn
+block min=-626,-1406 max=-514,-1314 top=17 base=8.9 color=0.24,0.26,0.27 mat=concrete_worn
+block min=-612,-1392 max=-528,-1328 top=24 base=16.9 mat=snow_packed
+block min=500,-1420 max=640,-1300 top=8 base=-6.2 color=0.24,0.26,0.27 mat=concrete_worn
+block min=514,-1406 max=626,-1314 top=15 base=7.9 color=0.24,0.26,0.27 mat=concrete_worn
+block min=528,-1392 max=612,-1328 top=21 base=14.9 mat=snow_packed
+block min=-640,100 max=-500,190 top=4 base=-6.2 color=0.24,0.26,0.27 mat=concrete_worn
+block min=-628,112 max=-512,178 top=7 base=3.9 color=0.24,0.26,0.27 mat=concrete_worn
+block min=500,100 max=640,190 top=4 base=-6.2 color=0.24,0.26,0.27 mat=concrete_worn
+block min=512,112 max=628,178 top=7 base=3.9 color=0.24,0.26,0.27 mat=concrete_worn
+
+# ---- Sea stacks: tall rock pillars out in the water, each with a snow cap ----
+block min=-704.936,-904.384 max=-695.064,-895.616 top=26.45 base=-6.2 color=0.22,0.24,0.25 mat=concrete_worn
+block min=-704.136,-903.584 max=-695.864,-896.416 top=27.85 base=26.35 mat=snow_packed
+block min=-764.266,-623.657 max=-755.734,-616.343 top=29.574 base=-6.2 color=0.22,0.24,0.25 mat=concrete_worn
+block min=-763.466,-622.857 max=-756.534,-617.143 top=30.974 base=29.474 mat=snow_packed
+block min=-694.051,-334.91 max=-685.949,-325.09 top=24.672 base=-6.2 color=0.22,0.24,0.25 mat=concrete_worn
+block min=-693.251,-334.11 max=-686.749,-325.89 top=26.072 base=24.572 mat=snow_packed
+block min=-743.833,-62.601 max=-736.167,-57.399 top=12.061 base=-6.2 color=0.22,0.24,0.25 mat=concrete_worn
+block min=-743.033,-61.801 max=-736.967,-58.199 top=13.461 base=11.961 mat=snow_packed
+block min=-664.227,-1153.514 max=-655.773,-1146.486 top=13.295 base=-6.2 color=0.22,0.24,0.25 mat=concrete_worn
+block min=-663.427,-1152.714 max=-656.573,-1147.286 top=14.695 base=13.195 mat=snow_packed
+block min=694.871,-1105.241 max=705.129,-1094.759 top=31.153 base=-6.2 color=0.22,0.24,0.25 mat=concrete_worn
+block min=695.671,-1104.441 max=704.329,-1095.559 top=32.553 base=31.053 mat=snow_packed
+block min=766.763,-825.415 max=773.237,-814.585 top=14.604 base=-6.2 color=0.22,0.24,0.25 mat=concrete_worn
+block min=767.563,-824.615 max=772.437,-815.385 top=16.004 base=14.504 mat=snow_packed
+block min=687.14,-565.353 max=692.86,-554.647 top=24.799 base=-6.2 color=0.22,0.24,0.25 mat=concrete_worn
+block min=687.94,-564.553 max=692.06,-555.447 top=26.199 base=24.699 mat=snow_packed
+block min=756.837,-123.391 max=763.163,-116.609 top=25.762 base=-6.2 color=0.22,0.24,0.25 mat=concrete_worn
+block min=757.637,-122.591 max=762.363,-117.409 top=27.162 base=25.662 mat=snow_packed
+block min=635.207,16.02 max=644.793,23.98 top=29.488 base=-6.2 color=0.22,0.24,0.25 mat=concrete_worn
+block min=636.007,16.82 max=643.993,23.18 top=30.888 base=29.388 mat=snow_packed
+block min=-424.216,-1485.134 max=-415.784,-1474.866 top=14.564 base=-6.2 color=0.22,0.24,0.25 mat=concrete_worn
+block min=-423.416,-1484.334 max=-416.584,-1475.666 top=15.964 base=14.464 mat=snow_packed
+block min=-123.37,-1565.466 max=-116.63,-1554.534 top=13.258 base=-6.2 color=0.22,0.24,0.25 mat=concrete_worn
+block min=-122.57,-1564.666 max=-117.43,-1555.334 top=14.658 base=13.158 mat=snow_packed
+block min=257.145,-1503.109 max=262.855,-1496.891 top=17.348 base=-6.2 color=0.22,0.24,0.25 mat=concrete_worn
+block min=257.945,-1502.309 max=262.055,-1497.691 top=18.748 base=17.248 mat=snow_packed
+block min=464.812,-1565.294 max=475.188,-1554.706 top=14.635 base=-6.2 color=0.22,0.24,0.25 mat=concrete_worn
+block min=465.612,-1564.494 max=474.388,-1555.506 top=16.035 base=14.535 mat=snow_packed
+block min=-302.928,257.12 max=-297.072,262.88 top=14.618 base=-6.2 color=0.22,0.24,0.25 mat=concrete_worn
+block min=-302.128,257.92 max=-297.872,262.08 top=16.018 base=14.518 mat=snow_packed
+block min=74.665,296.637 max=85.335,303.363 top=12.44 base=-6.2 color=0.22,0.24,0.25 mat=concrete_worn
+block min=75.465,297.437 max=84.535,302.563 top=13.84 base=12.34 mat=snow_packed
+block min=356.159,247.118 max=363.841,252.882 top=26.251 base=-6.2 color=0.22,0.24,0.25 mat=concrete_worn
+block min=356.959,247.918 max=363.041,252.082 top=27.651 base=26.151 mat=snow_packed
+
+# ---- Roads: a main road north and spurs to every POI. Each sits 2 cm above the ground (top=0.02): two top faces at the
+# same height would z-fight, and 2 cm is far below the 0.4 m step height, so driving or sprinting onto a road is smooth. ----
+block min=-5,-535 max=5,85 top=0.02 mat=asphalt_wet
+block min=-5,-1250 max=5,-565 top=0.02 mat=asphalt_wet
+block min=5,-305 max=295,-295 top=0.02 mat=asphalt_wet
+block min=295,-305 max=380,-295 top=0.02 mat=asphalt_wet
+block min=295,-535 max=305,-305 top=0.02 mat=asphalt_wet
+block min=295,-905 max=305,-565 top=0.02 mat=asphalt_wet
+block min=245,-905 max=295,-895 top=0.02 mat=asphalt_wet
 block min=-125,-1005 max=-5,-995 top=0.02 mat=asphalt_wet
-block min=-125,-1030 max=-115,-1005 top=0.02 mat=asphalt_wet   # up to the tower gate
+block min=-125,-1030 max=-115,-1005 top=0.02 mat=asphalt_wet
+block min=-260,-655 max=-5,-645 top=0.02 mat=asphalt_wet
+block min=-210,-1155 max=-5,-1145 top=0.02 mat=asphalt_wet
+block min=5,-465 max=15,-455 top=0.02 mat=asphalt_wet
 # a ramp from the road up onto the quay (the docks' deck is 0.8 m above the ground)
 block min=368,-312 max=380,-288 h0=0.02 h1=0.8 axis=x color=0.40,0.40,0.38 mat=concrete_worn
 
-# ---- Landforms: two ridges with ramps up their sides, and a long retaining wall ------------------
-block min=-260,-460 max=-140,-340 top=14 color=0.27,0.29,0.26 mat=concrete_worn
-block min=-140,-420 max=-80,-380 h0=14 h1=0 axis=x color=0.27,0.29,0.26 mat=concrete_worn
-block min=140,-720 max=260,-620 top=10 color=0.27,0.29,0.26 mat=concrete_worn
-block min=80,-690 max=140,-650 h0=0 h1=10 axis=x color=0.27,0.29,0.26 mat=concrete_worn
+# ---- Two bridges over the ravine: a rusted deck with hazard-striped guardrails, wide enough for a vehicle ----
+block min=-6,-565 max=6,-535 top=0.02 base=-0.7 color=0.50,0.46,0.42 mat=metal_rusted
+block min=-6,-565 max=-5.2,-535 top=1.2 base=0 mat=hazard_trim
+block min=5.2,-565 max=6,-535 top=1.2 base=0 mat=hazard_trim
+block min=-1.2,-558 max=1.2,-556.8 top=-0.6 base=-3.6 color=0.30,0.27,0.22 mat=metal_rusted
+block min=-1.2,-543 max=1.2,-541.8 top=-0.6 base=-3.6 color=0.30,0.27,0.22 mat=metal_rusted
+block min=294,-565 max=306,-535 top=0.02 base=-0.7 color=0.50,0.46,0.42 mat=metal_rusted
+block min=294,-565 max=294.8,-535 top=1.2 base=0 mat=hazard_trim
+block min=305.2,-565 max=306,-535 top=1.2 base=0 mat=hazard_trim
+block min=298.8,-558 max=301.2,-556.8 top=-0.6 base=-3.6 color=0.30,0.27,0.22 mat=metal_rusted
+block min=298.8,-543 max=301.2,-541.8 top=-0.6 base=-3.6 color=0.30,0.27,0.22 mat=metal_rusted
+
+# ---- Glacial ridges: stepped tiers with snow caps. High ground for a sniper, and a break in the sightline ----
+block min=-260,-460 max=-140,-340 top=5 base=-0.3 color=0.27,0.29,0.26 mat=concrete_worn
+block min=-240.8,-440.8 max=-159.2,-359.2 top=9.5 base=4.9 color=0.27,0.29,0.26 mat=concrete_worn
+block min=-221.6,-421.6 max=-178.4,-378.4 top=14 base=9.4 mat=snow_packed
+block min=-140,-420 max=-80,-380 h0=5 h1=0 axis=x base=-0.3 color=0.30,0.31,0.29 mat=concrete_worn
+block min=140,-720 max=260,-620 top=4 base=-0.3 color=0.27,0.29,0.26 mat=concrete_worn
+block min=159.2,-704 max=240.8,-636 top=7 base=3.9 color=0.27,0.29,0.26 mat=concrete_worn
+block min=178.4,-688 max=221.6,-652 top=10 base=6.9 mat=snow_packed
+block min=80,-690 max=140,-650 h0=0 h1=4 axis=x base=-0.3 color=0.30,0.31,0.29 mat=concrete_worn
+block min=-440,-980 max=-330,-880 top=6 base=-0.3 color=0.27,0.29,0.26 mat=concrete_worn
+block min=-422.4,-964 max=-347.6,-896 top=11 base=5.9 color=0.27,0.29,0.26 mat=concrete_worn
+block min=-404.8,-948 max=-365.2,-912 top=16 base=10.9 mat=snow_packed
+block min=-330,-950 max=-290,-920 h0=6 h1=0 axis=x base=-0.3 color=0.30,0.31,0.29 mat=concrete_worn
+block min=330,-1180 max=450,-1060 top=5 base=-0.3 color=0.27,0.29,0.26 mat=concrete_worn
+block min=349.2,-1160.8 max=430.8,-1079.2 top=9 base=4.9 color=0.27,0.29,0.26 mat=concrete_worn
+block min=368.4,-1141.6 max=411.6,-1098.4 top=13 base=8.9 mat=snow_packed
+block min=290,-1150 max=330,-1120 h0=0 h1=5 axis=x base=-0.3 color=0.30,0.31,0.29 mat=concrete_worn
+block min=-300,-120 max=-220,-40 top=3 base=-0.3 color=0.27,0.29,0.26 mat=concrete_worn
+block min=-287.2,-107.2 max=-232.8,-52.8 top=5.5 base=2.9 color=0.27,0.29,0.26 mat=concrete_worn
+block min=-274.4,-94.4 max=-245.6,-65.6 top=8 base=5.4 mat=snow_packed
+block min=-220,-100 max=-190,-70 h0=3 h1=0 axis=x base=-0.3 color=0.30,0.31,0.29 mat=concrete_worn
+block min=220,-190 max=300,-120 top=3 base=-0.3 color=0.27,0.29,0.26 mat=concrete_worn
+block min=232.8,-178.8 max=287.2,-131.2 top=5.5 base=2.9 mat=snow_packed
+block min=190,-170 max=220,-140 h0=0 h1=3 axis=x base=-0.3 color=0.30,0.31,0.29 mat=concrete_worn
+block min=-120,-770 max=-60,-700 top=4 base=-0.3 color=0.27,0.29,0.26 mat=concrete_worn
+block min=-110.4,-758.8 max=-69.6,-711.2 top=7.5 base=3.9 mat=snow_packed
+block min=-60,-750 max=-30,-720 h0=4 h1=0 axis=x base=-0.3 color=0.30,0.31,0.29 mat=concrete_worn
+
+# ---- A long retaining wall painted with hazard stripes: a wall-run lane ----
 block min=-12,-820 max=-10,-720 top=9 color=0.45,0.12,0.08 mat=hazard_trim
 
-# ---- Boulders and wrecks along the road: cover and landmarks ----------------------------------------
-block min=-14,-85 max=-8,-80 top=2.2 color=0.38,0.36,0.32 mat=concrete_worn
-block min=14,-180 max=18,-175 top=2.2 color=0.33,0.33,0.31 mat=concrete_worn
-block min=-45,-273 max=-41,-270 top=1.4 color=0.33,0.33,0.31 mat=concrete_worn
-block min=22,-368 max=26,-365 top=4.0 color=0.33,0.33,0.31 mat=concrete_worn
-block min=-14,-467 max=-8,-460 top=1.4 color=0.33,0.33,0.31 mat=concrete_worn
-block min=22,-562 max=25,-555 top=2.2 color=0.38,0.36,0.32 mat=concrete_worn
-block min=-45,-655 max=-41,-650 top=1.4 color=0.38,0.36,0.32 mat=concrete_worn
-block min=14,-748 max=20,-745 top=2.2 color=0.33,0.33,0.31 mat=concrete_worn
-block min=-22,-843 max=-16,-840 top=1.4 color=0.33,0.33,0.31 mat=concrete_worn
-block min=31,-942 max=34,-935 top=4.0 color=0.29,0.30,0.28 mat=concrete_worn
-block min=-45,-1033 max=-39,-1030 top=3.1 color=0.38,0.36,0.32 mat=concrete_worn
-block min=45,-1130 max=51,-1125 top=4.0 color=0.38,0.36,0.32 mat=concrete_worn
+# ---- Cover along the road shoulders and POI approaches: boulder fields, scrap barricades and rusted containers ----
+block min=-41.861,-99.015 max=-36.752,-95.118 top=1.2 base=-0.3 color=0.38,0.36,0.32 mat=concrete_worn
+block min=-20.316,-95.084 max=-15.539,-92.566 top=1.6 base=-0.3 color=0.29,0.30,0.28 mat=concrete_worn
+block min=-29.937,-96.042 max=-25.244,-93.605 top=2 base=-0.3 color=0.29,0.30,0.28 mat=concrete_worn
+block min=-35.199,-100.098 max=-32.929,-96.543 top=2 base=-0.3 color=0.33,0.33,0.31 mat=concrete_worn
+block min=30.007,-193.475 max=33.88,-189.076 top=3.2 base=-0.3 color=0.33,0.33,0.31 mat=concrete_worn
+block min=16.388,-187.675 max=19.353,-183.127 top=1.6 base=-0.3 color=0.38,0.36,0.32 mat=concrete_worn
+block min=35.385,-169.661 max=39.553,-166.704 top=2.6 base=-0.3 color=0.38,0.36,0.32 mat=concrete_worn
+block min=38.792,-190.499 max=41.816,-185.985 top=2 base=-0.3 color=0.29,0.30,0.28 mat=concrete_worn
+block min=-45.417,-258.127 max=-42.135,-254.817 top=3.2 base=-0.3 color=0.38,0.36,0.32 mat=concrete_worn
+block min=-69.194,-279.194 max=-66.325,-276.662 top=1.6 base=-0.3 color=0.38,0.36,0.32 mat=concrete_worn
+block min=-70.534,-269.807 max=-65.671,-266.211 top=2 base=-0.3 color=0.33,0.33,0.31 mat=concrete_worn
+block min=-44.072,-278.297 max=-40.174,-275.069 top=1.2 base=-0.3 color=0.33,0.33,0.31 mat=concrete_worn
+block min=-52.869,-279.838 max=-50.149,-276.309 top=3.2 base=-0.3 color=0.38,0.36,0.32 mat=concrete_worn
+block min=-46.546,-266.1 max=-42.291,-262.013 top=2 base=-0.3 color=0.38,0.36,0.32 mat=concrete_worn
+block min=-59.409,-267.751 max=-54.226,-263.797 top=3.2 base=-0.3 color=0.33,0.33,0.31 mat=concrete_worn
+block min=33.882,-364.908 max=38.061,-360.478 top=3.2 base=-0.3 color=0.38,0.36,0.32 mat=concrete_worn
+block min=50.194,-360.014 max=55.078,-355.314 top=3.2 base=-0.3 color=0.29,0.30,0.28 mat=concrete_worn
+block min=29.494,-373.676 max=33.076,-371.409 top=2.6 base=-0.3 color=0.38,0.36,0.32 mat=concrete_worn
+block min=27.562,-368.46 max=31.311,-365.638 top=3.2 base=-0.3 color=0.33,0.33,0.31 mat=concrete_worn
+block min=47.844,-384.022 max=52.881,-380.123 top=3.2 base=-0.3 color=0.29,0.30,0.28 mat=concrete_worn
+block min=24.777,-364.522 max=30.189,-362.248 top=3.2 base=-0.3 color=0.38,0.36,0.32 mat=concrete_worn
+block min=-38.751,-484.506 max=-33.73,-479.632 top=2 base=-0.3 color=0.38,0.36,0.32 mat=concrete_worn
+block min=-45.901,-469.796 max=-40.575,-464.997 top=3.2 base=-0.3 color=0.33,0.33,0.31 mat=concrete_worn
+block min=-34.571,-463.086 max=-32.29,-458.03 top=1.2 base=-0.3 color=0.38,0.36,0.32 mat=concrete_worn
+block min=-39.964,-458.203 max=-37.695,-454.854 top=1.6 base=-0.3 color=0.38,0.36,0.32 mat=concrete_worn
+block min=-36.704,-476.814 max=-31.472,-473.76 top=1.2 base=-0.3 color=0.29,0.30,0.28 mat=concrete_worn
+block min=-27.055,-469.346 max=-21.852,-466.909 top=1.2 base=-0.3 color=0.33,0.33,0.31 mat=concrete_worn
+block min=-48.922,-460.642 max=-43.573,-457.875 top=2.6 base=-0.3 color=0.33,0.33,0.31 mat=concrete_worn
+block min=-58.412,-631.875 max=-55.81,-627.147 top=1.6 base=-0.3 color=0.33,0.33,0.31 mat=concrete_worn
+block min=-68.223,-628.003 max=-65.815,-625.187 top=1.6 base=-0.3 color=0.33,0.33,0.31 mat=concrete_worn
+block min=-67.681,-638.996 max=-64.176,-633.696 top=2 base=-0.3 color=0.33,0.33,0.31 mat=concrete_worn
+block min=-48.446,-633.47 max=-44.174,-628.559 top=2.6 base=-0.3 color=0.38,0.36,0.32 mat=concrete_worn
+block min=-74.13,-637.368 max=-71.105,-633.355 top=1.2 base=-0.3 color=0.29,0.30,0.28 mat=concrete_worn
+block min=29.129,-703.048 max=33.978,-700.231 top=2 base=-0.3 color=0.33,0.33,0.31 mat=concrete_worn
+block min=49.111,-703.315 max=53.78,-700.629 top=2.6 base=-0.3 color=0.33,0.33,0.31 mat=concrete_worn
+block min=47.159,-687.965 max=51.446,-685.153 top=2.6 base=-0.3 color=0.29,0.30,0.28 mat=concrete_worn
+block min=35.958,-709.35 max=40.043,-704.594 top=3.2 base=-0.3 color=0.38,0.36,0.32 mat=concrete_worn
+block min=29.989,-694.367 max=34.831,-691.936 top=2.6 base=-0.3 color=0.38,0.36,0.32 mat=concrete_worn
+block min=42.121,-695.936 max=44.819,-693.052 top=2.6 base=-0.3 color=0.33,0.33,0.31 mat=concrete_worn
+block min=49.69,-698.309 max=53.066,-695.724 top=1.2 base=-0.3 color=0.38,0.36,0.32 mat=concrete_worn
+block min=-42.235,-802.513 max=-39.437,-797.015 top=2 base=-0.3 color=0.38,0.36,0.32 mat=concrete_worn
+block min=-30.894,-807.909 max=-25.794,-802.429 top=1.6 base=-0.3 color=0.38,0.36,0.32 mat=concrete_worn
+block min=-35.775,-812.914 max=-32.096,-809.981 top=3.2 base=-0.3 color=0.38,0.36,0.32 mat=concrete_worn
+block min=-40.935,-808.273 max=-36.133,-804.113 top=2 base=-0.3 color=0.33,0.33,0.31 mat=concrete_worn
+block min=-48.448,-797.617 max=-45.733,-794.738 top=2 base=-0.3 color=0.38,0.36,0.32 mat=concrete_worn
+block min=50.089,-952.483 max=52.601,-948.918 top=3.2 base=-0.3 color=0.38,0.36,0.32 mat=concrete_worn
+block min=55.125,-929.586 max=57.564,-924.432 top=1.2 base=-0.3 color=0.33,0.33,0.31 mat=concrete_worn
+block min=51.237,-941.939 max=54.876,-939.046 top=2.6 base=-0.3 color=0.33,0.33,0.31 mat=concrete_worn
+block min=36.334,-937.717 max=41.34,-933.564 top=2.6 base=-0.3 color=0.33,0.33,0.31 mat=concrete_worn
+block min=33.623,-944.504 max=38.584,-942.078 top=3.2 base=-0.3 color=0.33,0.33,0.31 mat=concrete_worn
+block min=59.042,-948.42 max=61.478,-944.663 top=1.6 base=-0.3 color=0.38,0.36,0.32 mat=concrete_worn
+block min=37.869,-952.445 max=41.146,-949.571 top=2 base=-0.3 color=0.38,0.36,0.32 mat=concrete_worn
+block min=-51.599,-1042.26 max=-48.552,-1038.69 top=1.6 base=-0.3 color=0.29,0.30,0.28 mat=concrete_worn
+block min=-64.637,-1039.67 max=-62.26,-1037.394 top=3.2 base=-0.3 color=0.38,0.36,0.32 mat=concrete_worn
+block min=-57.788,-1042.81 max=-53.839,-1037.671 top=3.2 base=-0.3 color=0.38,0.36,0.32 mat=concrete_worn
+block min=-40.356,-1044.527 max=-34.955,-1040.055 top=2 base=-0.3 color=0.33,0.33,0.31 mat=concrete_worn
+block min=-46.111,-1044.09 max=-42.213,-1041.416 top=1.2 base=-0.3 color=0.33,0.33,0.31 mat=concrete_worn
+block min=-65.406,-1043.326 max=-60.874,-1040.892 top=2 base=-0.3 color=0.29,0.30,0.28 mat=concrete_worn
+block min=54.155,-1121.841 max=58.528,-1117.259 top=2.6 base=-0.3 color=0.33,0.33,0.31 mat=concrete_worn
+block min=64.241,-1141.699 max=68.403,-1137.079 top=3.2 base=-0.3 color=0.33,0.33,0.31 mat=concrete_worn
+block min=51.867,-1127.367 max=57.238,-1123.753 top=1.6 base=-0.3 color=0.38,0.36,0.32 mat=concrete_worn
+block min=60.711,-1130.269 max=63.542,-1125.094 top=3.2 base=-0.3 color=0.33,0.33,0.31 mat=concrete_worn
+block min=71.763,-1141.403 max=75.691,-1136.753 top=1.2 base=-0.3 color=0.38,0.36,0.32 mat=concrete_worn
+block min=57.102,-1144.334 max=61.535,-1140.121 top=1.6 base=-0.3 color=0.33,0.33,0.31 mat=concrete_worn
+block min=-91.102,-191.465 max=-86.39,-187.429 top=2 base=-0.3 color=0.38,0.36,0.32 mat=concrete_worn
+block min=-91.279,-206.353 max=-88.231,-202.349 top=2.6 base=-0.3 color=0.29,0.30,0.28 mat=concrete_worn
+block min=-84.363,-192.731 max=-79.898,-189.598 top=1.2 base=-0.3 color=0.38,0.36,0.32 mat=concrete_worn
+block min=-94.365,-214.224 max=-90.911,-211.062 top=3.2 base=-0.3 color=0.38,0.36,0.32 mat=concrete_worn
+block min=114.437,-417.64 max=119.249,-415.367 top=1.6 base=-0.3 color=0.38,0.36,0.32 mat=concrete_worn
+block min=99.463,-414.406 max=101.785,-409.782 top=3.2 base=-0.3 color=0.38,0.36,0.32 mat=concrete_worn
+block min=121.485,-416.813 max=124.513,-413.501 top=1.2 base=-0.3 color=0.33,0.33,0.31 mat=concrete_worn
+block min=120.982,-431.767 max=125.863,-427.387 top=2 base=-0.3 color=0.29,0.30,0.28 mat=concrete_worn
+block min=115.506,-429.513 max=118.262,-425.522 top=2.6 base=-0.3 color=0.38,0.36,0.32 mat=concrete_worn
+block min=106.446,-416.712 max=110.532,-413.826 top=1.2 base=-0.3 color=0.29,0.30,0.28 mat=concrete_worn
+block min=113.482,-435.436 max=117.87,-431.579 top=1.6 base=-0.3 color=0.38,0.36,0.32 mat=concrete_worn
+block min=-155.819,-591.221 max=-153.527,-587.144 top=3.2 base=-0.3 color=0.33,0.33,0.31 mat=concrete_worn
+block min=-139.542,-608.082 max=-135.304,-605.294 top=1.2 base=-0.3 color=0.38,0.36,0.32 mat=concrete_worn
+block min=-137.83,-603.735 max=-135.065,-599.164 top=3.2 base=-0.3 color=0.29,0.30,0.28 mat=concrete_worn
+block min=-152.423,-606.666 max=-149.766,-603.569 top=3.2 base=-0.3 color=0.29,0.30,0.28 mat=concrete_worn
+block min=-161.456,-600.13 max=-156.423,-597.134 top=2 base=-0.3 color=0.29,0.30,0.28 mat=concrete_worn
+block min=-150.66,-615.334 max=-147.508,-611.061 top=2.6 base=-0.3 color=0.33,0.33,0.31 mat=concrete_worn
+block min=164.296,-811.129 max=169.758,-808.598 top=1.6 base=-0.3 color=0.29,0.30,0.28 mat=concrete_worn
+block min=175.003,-830.301 max=178.638,-825.592 top=1.2 base=-0.3 color=0.33,0.33,0.31 mat=concrete_worn
+block min=175.238,-823.38 max=177.583,-818.986 top=2.6 base=-0.3 color=0.33,0.33,0.31 mat=concrete_worn
+block min=179.079,-819.395 max=182.154,-815.504 top=3.2 base=-0.3 color=0.33,0.33,0.31 mat=concrete_worn
+block min=165.482,-834.505 max=167.808,-832.016 top=2.6 base=-0.3 color=0.33,0.33,0.31 mat=concrete_worn
+block min=159.06,-835.068 max=163.348,-832.059 top=2.6 base=-0.3 color=0.29,0.30,0.28 mat=concrete_worn
+block min=180.633,-834.425 max=183.92,-831.713 top=3.2 base=-0.3 color=0.29,0.30,0.28 mat=concrete_worn
+block min=-172.739,-976.108 max=-169.443,-972.207 top=1.6 base=-0.3 color=0.29,0.30,0.28 mat=concrete_worn
+block min=-178.649,-973.235 max=-175.138,-969.54 top=1.6 base=-0.3 color=0.29,0.30,0.28 mat=concrete_worn
+block min=-195.173,-982.364 max=-190.154,-978.059 top=3.2 base=-0.3 color=0.29,0.30,0.28 mat=concrete_worn
+block min=-185.146,-990.938 max=-181.881,-986.015 top=1.6 base=-0.3 color=0.29,0.30,0.28 mat=concrete_worn
+block min=-191.852,-974.043 max=-189.528,-971.196 top=2 base=-0.3 color=0.33,0.33,0.31 mat=concrete_worn
+block min=-186.494,-969.697 max=-184.015,-965.326 top=1.2 base=-0.3 color=0.33,0.33,0.31 mat=concrete_worn
+block min=138.269,-1109.869 max=142.212,-1104.89 top=1.6 base=-0.3 color=0.33,0.33,0.31 mat=concrete_worn
+block min=127.242,-1105.295 max=132.017,-1100.843 top=3.2 base=-0.3 color=0.38,0.36,0.32 mat=concrete_worn
+block min=129.234,-1116.094 max=131.794,-1110.688 top=3.2 base=-0.3 color=0.38,0.36,0.32 mat=concrete_worn
+block min=139.154,-1101.087 max=142.95,-1097.245 top=1.2 base=-0.3 color=0.29,0.30,0.28 mat=concrete_worn
+block min=135.012,-1093.342 max=137.49,-1090.245 top=1.2 base=-0.3 color=0.29,0.30,0.28 mat=concrete_worn
+block min=143.054,-1092.128 max=146.839,-1086.771 top=3.2 base=-0.3 color=0.33,0.33,0.31 mat=concrete_worn
+block min=148.505,-1096.28 max=152.819,-1093.188 top=3.2 base=-0.3 color=0.29,0.30,0.28 mat=concrete_worn
+block min=-26.5,-120.35 max=-17.5,-119.65 top=1.4 base=-0.2 color=0.40,0.30,0.20 mat=metal_rusted
+block min=20.5,-230.35 max=27.5,-229.65 top=1.4 base=-0.2 color=0.40,0.30,0.20 mat=metal_rusted
+block min=-29.5,-330.35 max=-18.5,-329.65 top=1.4 base=-0.2 color=0.45,0.34,0.22 mat=metal_rusted
+block min=20.5,-415.35 max=27.5,-414.65 top=1.4 base=-0.2 color=0.45,0.34,0.22 mat=metal_rusted
+block min=-27.5,-500.35 max=-20.5,-499.65 top=1.4 base=-0.2 color=0.40,0.30,0.20 mat=metal_rusted
+block min=-30.5,-690.35 max=-21.5,-689.65 top=1.4 base=-0.2 color=0.45,0.34,0.22 mat=metal_rusted
+block min=20.5,-780.35 max=31.5,-779.65 top=1.4 base=-0.2 color=0.40,0.30,0.20 mat=metal_rusted
+block min=-31.5,-880.35 max=-20.5,-879.65 top=1.4 base=-0.2 color=0.45,0.34,0.22 mat=metal_rusted
+block min=21.5,-990.35 max=30.5,-989.65 top=1.4 base=-0.2 color=0.40,0.30,0.20 mat=metal_rusted
+block min=-30.5,-1090.35 max=-21.5,-1089.65 top=1.4 base=-0.2 color=0.45,0.34,0.22 mat=metal_rusted
+block min=22.5,-1190.35 max=29.5,-1189.65 top=1.4 base=-0.2 color=0.45,0.34,0.22 mat=metal_rusted
+block min=195.5,-270.35 max=204.5,-269.65 top=1.4 base=-0.2 color=0.40,0.30,0.20 mat=metal_rusted
+block min=325.5,-430.35 max=334.5,-429.65 top=1.4 base=-0.2 color=0.45,0.34,0.22 mat=metal_rusted
+block min=325.5,-800.35 max=334.5,-799.65 top=1.4 base=-0.2 color=0.40,0.30,0.20 mat=metal_rusted
+block min=-32,-151.3 max=-20,-148.7 top=2.6 base=-0.2 color=0.55,0.18,0.12 mat=metal_rusted
+block min=-32,-151.3 max=-20,-148.7 top=5.2 base=2.5 color=0.12,0.30,0.45 mat=metal_rusted
+block min=20,-261.3 max=32,-258.7 top=2.6 base=-0.2 color=0.55,0.18,0.12 mat=metal_rusted
+block min=-36,-456.3 max=-24,-453.7 top=2.6 base=-0.2 color=0.55,0.18,0.12 mat=metal_rusted
+block min=-36,-456.3 max=-24,-453.7 top=5.2 base=2.5 color=0.55,0.18,0.12 mat=metal_rusted
+block min=22,-521.3 max=34,-518.7 top=2.6 base=-0.2 color=0.55,0.18,0.12 mat=metal_rusted
+block min=-36,-611.3 max=-24,-608.7 top=2.6 base=-0.2 color=0.18,0.35,0.22 mat=metal_rusted
+block min=-36,-611.3 max=-24,-608.7 top=5.2 base=2.5 color=0.12,0.30,0.45 mat=metal_rusted
+block min=-36,-761.3 max=-24,-758.7 top=2.6 base=-0.2 color=0.55,0.18,0.12 mat=metal_rusted
+block min=24,-871.3 max=36,-868.7 top=2.6 base=-0.2 color=0.12,0.30,0.45 mat=metal_rusted
+block min=24,-871.3 max=36,-868.7 top=5.2 base=2.5 color=0.55,0.18,0.12 mat=metal_rusted
+block min=-36,-931.3 max=-24,-928.7 top=2.6 base=-0.2 color=0.18,0.35,0.22 mat=metal_rusted
+block min=22,-1061.3 max=34,-1058.7 top=2.6 base=-0.2 color=0.55,0.42,0.10 mat=metal_rusted
+block min=22,-1061.3 max=34,-1058.7 top=5.2 base=2.5 color=0.12,0.30,0.45 mat=metal_rusted
+block min=-36,-1201.3 max=-24,-1198.7 top=2.6 base=-0.2 color=0.12,0.30,0.45 mat=metal_rusted
+block min=328.7,-406 max=331.3,-394 top=2.6 base=-0.2 color=0.55,0.18,0.12 mat=metal_rusted
+block min=328.7,-766 max=331.3,-754 top=2.6 base=-0.2 color=0.55,0.42,0.10 mat=metal_rusted
 
 # ---- Road lamps: a glowing head on a post every 110 m, with a light (the nearest few are drawn) ----
 block min=6,39.5 max=7,40.5 top=5.2 base=4.8 color=3.2,2.6,1.6 material=emissive
@@ -88,20 +506,27 @@ light pos=6.5,4.6,-1060 color=8,7,5 radius=30
 block min=6,-1170.5 max=7,-1169.5 top=5.2 base=4.8 color=3.2,2.6,1.6 material=emissive
 light pos=6.5,4.6,-1170 color=8,7,5 radius=30
 
-# ---- Points of interest ---------------------------------------------------------------------------------
-# DOCKS: the pois file's sea faces -Z; turned 270 degrees it faces +X (east). Its landward edge is at x = 380.
+# ---- Points of interest ----
+# DOCKS: the harbour is open water (the ground is cut away east of x = 430). The file's sea faces -Z; turned 270 degrees it faces +X.
 include path=levels/pois/docks.lvl offset=380,0,-300 yaw=270 prefix=dock door_offset=10 sector_offset=0
 
 # RELAY TOWER: gate facing south (+Z), towards the road.
 include path=levels/pois/relay_tower.lvl offset=-120,0,-1050 yaw=0 prefix=relay door_offset=20 sector_offset=1
 
-# Reserved sites for the remaining POIs (add a file under levels/pois/ and an include, with a
-# fresh door_offset and sector_offset each):
-#   fuel depot      offset=-300,0,-650   |   cannery   offset=250,0,-900
-#   radar station   offset=-250,0,-1150  |   old bunker offset=60,0,-500
+# FUEL DEPOT: entrance faces +X (east) onto its spur road.
+include path=levels/pois/fuel_depot.lvl offset=-300,0,-650 yaw=0 prefix=fuel door_offset=30 sector_offset=2
 
-# ---- Patrols between the POIs (free-roaming: no sector, they never block an objective) ----------------------
-enemy pos=-8,0,-150 type=melee
+# CANNERY: entrance faces +X (east) onto the spur off the east service road.
+include path=levels/pois/cannery.lvl offset=200,0,-900 yaw=0 prefix=cannery door_offset=40 sector_offset=3
+
+# RADAR STATION: entrance faces +X (east) onto its spur road.
+include path=levels/pois/radar_station.lvl offset=-250,0,-1150 yaw=0 prefix=radar door_offset=50 sector_offset=4
+
+# OLD BUNKER: turned 180 degrees so its entrance faces -X (west), onto the main road.
+include path=levels/pois/old_bunker.lvl offset=60,0,-460 yaw=180 prefix=bunker door_offset=60 sector_offset=5
+
+# ---- Patrols between the POIs (free-roaming: no sector, they never block an objective) ----
+enemy pos=-8,0.02,-150 type=melee
 enemy pos=10,0,-230 type=ranged
 enemy pos=-14,0,-420 type=melee
 enemy pos=12,0,-520 type=ranged
@@ -109,24 +534,44 @@ enemy pos=-6,0,-640 type=melee
 enemy pos=20,0,-760 type=ranged
 enemy pos=-18,0,-900 type=melee
 enemy pos=8,0,-960 type=ranged
+enemy pos=30,0,-330 type=melee
+enemy pos=-40,0,-590 type=ranged
+enemy pos=14,0,-1100 type=melee
+enemy pos=-30,0,-1200 type=ranged
+enemy pos=298,0.02,-420 type=melee
+enemy pos=302,0.02,-760 type=ranged
 
-# ---- Pickups along the road -----------------------------------------------------------------------------------------
-pickup kind=pipe   pos=9,0.06,30 yaw=0.3
-pickup kind=bat    pos=-9,0.06,10 yaw=1.4
+# ---- Pickups along the road ----
+pickup kind=pipe pos=9,0.08,30 yaw=0.3
+pickup kind=bat pos=-9,0.08,10 yaw=1.4
 pickup kind=barrel pos=12,0.45,-180
 pickup kind=barrel pos=-12,0.45,-480
-pickup kind=pipe   pos=14,0.06,-700 yaw=2.2
-pickup kind=bat    pos=-14,0.06,-870 yaw=0.8
+pickup kind=pipe pos=14,0.08,-700 yaw=2.2
+pickup kind=bat pos=-14,0.08,-870 yaw=0.8
+pickup kind=barrel pos=299,0.45,-600
+pickup kind=pipe pos=8,0.08,-600 yaw=0.9
 
-# ---- The beach: arrival, a prompt, a checkpoint, and the gate back to the hub -------------------------------------------
+# ---- The beach: arrival, a prompt, checkpoints, and the gate back to the hub ----
 block min=-3.8,92 max=-3,93 top=4.2 color=0.3,2.4,3 mat=portal
 block min=3,92 max=3.8,93 top=4.2 color=0.3,2.4,3 mat=portal
 block min=-3.8,92 max=3.8,93 top=4.8 base=4.2 color=0.3,2.4,3 mat=portal
 light pos=0,3.5,88 color=2,9,11 radius=14
 trigger when=enter min=-3,-1,85 max=3,4,91.5 do=portal level=kodiak_hub spawn=from_kodiak_island
 trigger when=enter min=-12,-1,40 max=12,4,75 do=checkpoint point=0,0,60
-trigger when=enter min=-12,-1,25 max=12,4,40 do=prompt time=10 text="KODIAK BASIN - FOLLOW THE ROAD NORTH. DOCKS ON THE EAST COAST, RELAY TOWER AT THE FAR END"
+trigger when=enter min=-12,-1,25 max=12,4,40 do=prompt time=10 text="KODIAK BASIN: FOLLOW THE ROAD NORTH. THE SEA IS FREEZING, SO STAY OFF THE ROCKS"
 trigger when=enter min=-12,-1,-420 max=12,4,-380 do=checkpoint point=0,0,-400
 trigger when=enter min=-12,-1,-740 max=12,4,-700 do=checkpoint point=0,0,-720
+trigger when=enter min=-12,-1,-600 max=12,4,-575 do=checkpoint point=0,0,-590
+trigger when=enter min=-12,-1,-530 max=12,4,-500 do=prompt time=9 text="THE FROZEN RAVINE: CROSS BY THE BRIDGE. ANOTHER BRIDGE CARRIES THE EAST SERVICE ROAD"
 trigger when=enter min=-20,-1,-315 max=-6,4,-285 do=prompt time=9 text="A SIDE ROAD LEADS EAST TO THE DOCKS"
+trigger when=enter min=-20,-1,-662 max=-6,4,-640 do=prompt time=9 text="A SIDE ROAD LEADS WEST TO THE FUEL DEPOT"
 
+# ---- The freezing sea. Whoever (or whatever carries them) steps off the island or ends up in the water goes back to the last
+# checkpoint. One volume for each side of the island, starting at the coast (anything below y = -1 out there is a drop to the
+# sea), and a deep one under everything as a catch-all (it also covers the harbour water). The creek bed (y = -3.5) is inside the island so it is
+# not hazardous, and the quay and pier (y = 0.8) are above every volume. ----
+trigger when=enter min=-3000,-80,-3000 max=-500,-1,3000 do=respawn
+trigger when=enter min=500,-80,-3000 max=3000,-1,3000 do=respawn
+trigger when=enter min=-500,-80,-3000 max=500,-1,-1300 do=respawn
+trigger when=enter min=-500,-80,100 max=500,-1,3000 do=respawn
+trigger when=enter min=-3000,-80,-3000 max=3000,-5.2,3000 do=respawn

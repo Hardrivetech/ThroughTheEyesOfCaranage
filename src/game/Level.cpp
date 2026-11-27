@@ -181,6 +181,11 @@ bool parseTrigger(Record& r, LevelData& level) {
             t.point  = r.vec3("point", t.point, true);
         } else if (*doIt == "complete") {
             t.action = TriggerAction::Complete;
+        } else if (*doIt == "respawn") {
+            // A hazard volume (freezing water, a bottomless pit): whoever enters it is put back at the last
+            // checkpoint. It fires every time, not once.
+            t.action  = TriggerAction::Respawn;
+            t.repeats = true;
         } else if (*doIt == "portal") {
             t.action = TriggerAction::Portal;
             if (const auto l = r.raw("level")) {
@@ -217,9 +222,11 @@ bool parseTrigger(Record& r, LevelData& level) {
                 else t.clearOn = it->second;
             }
         } else {
-            r.fail("unknown 'do' value '" + std::string(*doIt) + "' (open_door, checkpoint, complete, prompt or portal)");
+            r.fail("unknown 'do' value '" + std::string(*doIt) + "' (open_door, checkpoint, complete, prompt, portal or respawn)");
         }
     }
+    if (!r.failed() && t.action == TriggerAction::Respawn && t.condition != TriggerCondition::PlayerEnters)
+        r.fail("do=respawn only works with when=enter (it is a volume)");
     r.finish();
     if (r.failed()) return false;
     level.triggers.push_back(t);

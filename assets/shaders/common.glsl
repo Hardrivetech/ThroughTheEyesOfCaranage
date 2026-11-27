@@ -23,6 +23,7 @@ const int M_SNOW_PACKED      = 14;
 const int M_HAZARD_TRIM      = 15;
 const int M_GRATE_INDUSTRIAL = 16;
 const int M_PORTAL           = 17;
+const int M_WATER_ICE        = 18;
 
 // ---- noise ------------------------------------------------------------------
 
