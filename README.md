@@ -28,6 +28,8 @@
 - **Seize / grab / human shield / throw:** a heavy melee hit staggers an enemy. A staggered enemy can be grabbed, used as a human shield that absorbs hitscan fire, or thrown to damage others.
 - **3-sector level flow:** corridor, arena and pit. Clearing a sector opens its door or gate, clearing the pit completes the level, and checkpoints are placed along the way.
 - **Player health:** health and armor with i-frames, plus a death and checkpoint-respawn flow.
+- **Kodiak Island:** an open 1 km x 1.4 km basin (no streaming) ringed by stepped coastal rock and a freezing sea, cut by a frozen ravine with two vehicle-wide bridges, a road network, glacial ridges and cover, and six points of interest (docks, relay tower, fuel depot, cannery, radar station, old bunker). Stepping or driving into the sea puts you back at your last checkpoint.
+- **Vehicles:** drive a **snowcat** (fast tracked recon, tight turns, climbs anything, turbo boost) or a **Syndicate jeep** (armoured truck, quicker on tarmac, wide turns, rams hard, slow on snow and ice) in first person. Roadkill at 10 m/s or more damages enemies in proportion to speed. Three are parked on the island.
 - **Combat HUD:** a momentum gauge that fills towards sprint and turns crimson in the speed-line tier, a `[E] SEIZE` prompt for a staggered enemy, a human-shield integrity bar with the throw prompt, fading directional damage arcs around the crosshair, and a heartbeat vignette and crosshair warning below 25 HP.
 - **Menus:** the main menu (New Game, Continue, Select Level / Hub, Settings, Quit) and the pause menu (`Esc`: Resume, Load Last Checkpoint, Save Checkpoint, Restart Level, Settings, Quit to Main Menu), usable by mouse or keyboard (`Up`/`Down` or `W`/`S`, then `Enter` or `Space`). Rebindable keys are saved to `carnage_settings.ini`.
 - **Saves:** checkpoint and mission-progress saves (below).
@@ -76,6 +78,8 @@ trigger when=enter min=-4,-1,-32 max=4,4,-26 do=prompt time=10 clear_on=wall_run
 ```
 
 **Materials and weather:** `mat=<name>` on a `block` (flat block, ramp or door) picks its surface (`material=` is the older spelling; leave it out for `concrete`). Textured outdoor set: `concrete_worn`, `metal_rusted`, `asphalt_wet`, `snow_packed`, `hazard_trim` (yellow/black stripes with a slow chase light, for doors and wall-run lanes) and `grate_industrial`; `portal` is an animated glow for mission gates. These are sampled in world space, so a block of any size gets the same texel density, and the block's `color` tints the texture (the default 0.6 grey leaves it unchanged). An unknown name keeps the block as `concrete` and reports an issue. The textures are generated at startup; to replace one, put `assets/textures/<name>_albedo.png`, `_normal.png` or `_mask.png` (roughness, metallic, AO, glow in R, G, B, A) next to it. `environment snow=0..1` lets snow settle on upward-facing concrete, metal and tarmac (0, the default, is none).
+
+**Vehicles, hazards and water:** `vehicle type=snowcat|syndicate_jeep pos=x,y,z [yaw=<degrees>]` parks a drivable vehicle on the ground at `pos` (inside an `include` it is turned and moved with the piece, like everything else). `trigger when=enter ... do=respawn` is a hazard volume: whoever is inside it every tick (the freezing sea) is put back at the last checkpoint, and a vehicle in it goes back to where it was parked. `mat=water_ice` is the deep freezing-water surface (animated ripples and ice floes, shader only); it is not a weathered material, so snow never settles on it.
 
 **Tutorial prompts** (`do=prompt`) show a short hint when the player enters a volume. The text fades after `time` seconds, or sooner once the player does what it teaches (`clear_on=jump|slide|vault|wall_run|fire|grab|throw`). `{name}` placeholders show the player's current key for an action (`{grab}`, `{sprint}`, `{weapon1}`, `{lmb}`, ...). The loader checks the text, so a typo'd placeholder, a character the HUD font can't draw, or a line that is too long (90 characters once keys are filled in) is reported instead of showing garbage.
 
@@ -157,6 +161,8 @@ Default bindings (all rebindable in the settings menu):
 | Grab / throw | `E` |
 | Respawn | `T` |
 
+**In a vehicle:** `E` boards the vehicle you are near and looking at (it must be nearly stopped) and leaves it again if there is room and you are slow and on the ground (the driver's side first, then the other sides; it says so if it cannot). `W` / `S` throttle and brake (the same key reverses once stopped), `A` / `D` steer (less at speed), `Space` handbrake and drift, `Left Shift` turbo (needs the throttle; the tank drains, then refills when off). The mouse turns your head up to 110 degrees either way. Weapons are put away; dying, falling in the sea, or loading a save always leaves you on foot.
+
 Developer keys: `` ` `` (backtick) opens the console, `F3` toggles the dev menu and `F4` shows the performance profiler.
 
 ### Console commands
@@ -176,6 +182,7 @@ Developer keys: `` ` `` (backtick) opens the console, `F3` toggles the dev menu 
 - `briefing <id>`: preview a briefing from `assets/briefings/`
 - `save [slot]` / `load [slot]`: write or load a save (slots 1-9, default 1). `load` rebuilds the saved level at its checkpoint
 - `progress`: list the completed missions and whether the hub is unlocked
+- `vehicle` / `vehicle <n>`: list the level's vehicles, or teleport beside one (then press `E`)
 
 ---
 

@@ -1,7 +1,7 @@
 # Project Status Report: *Through the Eyes of Carnage*
 
-**Date:** 2026-11-27
-**Repo:** github.com/Hardrivetech/ThroughTheEyesOfCaranage, branch `main`. All work up to `6970b6f` is committed and pushed; this status update follows it.
+**Date:** 2026-12-05
+**Repo:** github.com/Hardrivetech/ThroughTheEyesOfCaranage, branch `main`. All work up to `74886bd` is committed (the island landscape is `34a5b08`, the vehicles are `3664857`); this status update follows it.
 **Studio:** Hardrive Technologies / Driveby Studios
 **Genre:** High-octane first-person shooter in the *Hardcore Henry* style
 **Stack:** Custom C++23 engine, OpenGL 4.6, GLFW 3.4, GLM 1.0.1, GLAD2. Vendored stb_image and miniaudio. Catch2 v3.7.1 for tests. CMake with Ninja.
@@ -10,26 +10,25 @@
 
 ## Summary for the Project Manager
 
-**Where we are.** A pre-alpha vertical slice (v0.1.0). The engine, combat, level pipeline, menus and saves are built and automatically tested. A player can go: main menu -> Level 01 (escape gauntlet) -> briefing -> Kodiak Island hub -> mission gates, and can save, continue and pause. The open-world Kodiak Island map exists as a first skeleton (about 1 km by 1.4 km, two points of interest).
+**Where we are.** A pre-alpha vertical slice (v0.1.0). The engine, combat, level pipeline, menus and saves are built and automatically tested. A player can go: main menu -> Level 01 (escape gauntlet) -> briefing -> Kodiak Island hub -> mission gates, and can save, continue and pause. The open-world Kodiak Island is now a real landscape (about 1 km by 1.4 km: natural coast, freezing sea, a ravine with two bridges, roads, six points of interest), and **you can drive on it**: a snowcat and a Syndicate jeep, in first person, with roadkill.
 
-**The one thing that matters most: nobody has played it.** Everything is verified by 362 automated tests and by rendering still frames on a real GPU. No person has run the game with a keyboard, mouse and speakers. Feel, balance, audio and the real flow through the menus are untested by a human. The next real milestone is a **playtest**, and several decisions below depend on it.
+**The one thing that matters most: nobody has played it.** Everything is verified by 457 automated tests and by rendering still frames on a real GPU. No person has run the game with a keyboard, mouse and speakers. Feel, balance, audio and the real flow through the menus are untested by a human, and **vehicle handling is the most feel-dependent thing we have added**: the numbers were set by reasoning and unit tests, not by driving. The next real milestone is a **playtest**, and several decisions below depend on it.
 
-**This reporting period** (since the last status, three work packages, all done):
+**This reporting period** (since the last status, two work packages, both done):
 
 | Work package | Outcome |
 |---|---|
-| Floor flicker and snow on indoor floors (P0) | **Fixed and guarded by tests.** The flicker was two surfaces at the exact same height. Indoor floors no longer get snow. Distant surfaces no longer flicker either (new depth buffer scheme). |
-| Checkpoint and progression saves (P1) | **Done.** Auto-saves at checkpoints, portals and level completion; Continue, Save and Load work; damaged save files are handled safely. |
-| Combat HUD and menu upgrade (P1) | **Done.** Momentum gauge, seize and human-shield display, damage direction arcs, low-health warning; new main and pause menus with mouse and keyboard. |
+| Island landscape (Milestone A) | **Done.** The boxy perimeter walls are gone. The island is ringed by jagged stepped rock and a freezing sea; stepping or driving into the sea puts you back at your last checkpoint instead of falling forever. A ravine cuts the island with two bridges wide enough for a vehicle. Stepped ridges, boulder and container cover, and four new points of interest (fuel depot, cannery, radar station, old bunker) are blocked out and linked by a flush road network. Guarded by about 30 new tests. |
+| Drivable vehicles (Milestone B) | **Done.** Snowcat (fast, tight turns, climbs anything, turbo boost, light armour) and Syndicate jeep (heavy, quicker on tarmac, wide turns, rams hard, slow on snow and ice). `E` to get in and out, first-person cockpit, speed and boost gauges, roadkill at 10 m/s or more. Three are parked on the island (arrival road, docks, relay tower). Guarded by 66 new tests. |
 
 **Health at a glance**
 
 | Area | Status |
 |---|---|
-| Automated tests | **362, all passing** (Debug and Release, three random orders) |
+| Automated tests | **457, all passing** |
 | Compiler warnings | **0** |
 | Build | Clean on Linux; Windows cross-build exists (added by another contributor) but was not run on Windows |
-| Content | Thin: one real mission, a hub, a practice range, an island skeleton |
+| Content | Thin: one real mission, a hub, a practice range, a built-out island with no mission on it yet |
 | Game balance | **Deliberately untouched** until a playtest |
 | Overall risk | **Medium**, driven by "no human playtest yet" and thin content, not by engineering quality |
 
@@ -43,6 +42,8 @@
 4. **Target platforms:** Windows only, or Linux too? Should the Windows playtest zips stay in the repository (they are large binaries)?
 5. **Briefing text.** The committed briefing text, images and its heading are placeholders until the narrative owner signs off. Who owns this?
 6. **Hub progress display.** Should finished missions be shown on the hub gates (marked cleared, or others locked)? Today only the Select Level menu entry is gated.
+7. **Vehicle sound.** There is no engine sound: the game has no engine sample, and driving reuses the existing slide and impact sounds. Do we commission or source an engine loop (idle, revving, boost)?
+8. **Parked vehicles are not solid.** On foot you can walk straight through a parked vehicle (it is only a trigger for `E`), and enemies ignore it. Making them solid means adding rotated boxes to the collision system. Worth doing before a demo?
 
 ---
 
@@ -63,10 +64,11 @@
 | Floor flicker, indoor snow, depth precision (Milestone 1) | **Done** |
 | Checkpoint and progression saves (Milestone 2) | **Done** |
 | Combat HUD and menu upgrade (Milestone 3) | **Done** |
-| Human playtest | **Not started (blocker for tuning)** |
+| Human playtest | **Not started (blocker for tuning and for vehicle handling)** |
 | Balance tuning | Waiting on the playtest |
 | More missions, enemy types, boss | Not started |
-| Remaining island points of interest (fuel depot, cannery, radar, bunker) | Not started (sites reserved) |
+| Island landscape: coast, sea hazard, ravine, bridges, four more points of interest (Milestone A) | **Done** (layout only; no mission objective yet) |
+| Drivable vehicles (Milestone B) | **Done** (handling unverified by a human) |
 | CI (automatic builds and tests) | Not started (local build and release scripts exist) |
 
 ---
@@ -77,9 +79,10 @@
 |---|---|---|
 | Feel and balance are wrong; the live game has never been played | High / High | Run a playtest next; balance numbers were intentionally left untouched |
 | New menu, save and HUD wiring has only been tested as logic, not in the live loop | Medium / Medium | Playtest checklist below; the logic itself has 100+ dedicated tests |
+| Vehicles feel wrong (too twitchy, too floaty, camera too shaky, jeep too slow on snow) | High / Medium | All handling numbers are in one table at the top of `Vehicle.cpp`; tune after a playtest. Driving was exercised only in simulation and still frames |
 | Thin content: one real mission behind three hub gates | High / Medium | Prioritise a second mission (decision 3) |
 | Windows build never run on Windows | Medium / Medium | Have someone run the Windows playtest build |
-| `main.cpp` keeps growing (1290 lines) and holds the whole game loop | Medium / Low now, rising | Schedule a refactor before adding large features |
+| `main.cpp` keeps growing (1461 lines) and holds the whole game loop | Medium / Low now, rising | Schedule a refactor before adding large features (vehicle logic itself lives in `Vehicle.cpp`, not `main.cpp`) |
 | Dark, noisy interiors (hub command post, Level 01) | Medium / Low | Art pass; Level 01 still uses the older materials |
 
 ---
@@ -92,7 +95,8 @@
 4. Pause (`Esc`): try Save Checkpoint, Load Last Checkpoint, Restart Level; try the keyboard (Up/Down, Enter).
 5. Use a hub gate to the island; walk the road; look for flickering floors or odd snow.
 6. In a fight: check the momentum bar while sprinting, the damage arrows when shot, the pulse below 25 HP, the seize prompt on a staggered enemy, and the shield bar while holding one.
-7. Note anything that feels wrong: movement, damage, enemy toughness, weapon feel, menu behaviour.
+7. Drive: from the island's arrival beach, walk up to the snowcat on the road and press `E`. Check: the prompt appears; getting in settles the view; handling (throttle, steering, `Space` drift, `Shift` turbo); the speed lines at turbo; driving over the ravine bridge; running an enemy down (should hurt, freeze for a beat, shake the camera); getting out (`E`, slowly); driving off the coast (should return you to the checkpoint on foot). Try the jeep at the docks and the second snowcat at the relay tower; `vehicle` in the console lists them and `vehicle 2` teleports beside one.
+8. Note anything that feels wrong: movement, damage, enemy toughness, weapon feel, vehicle handling, menu behaviour.
 
 ---
 
@@ -100,7 +104,7 @@
 
 1. **Human playtest** using the checklist above, and log findings.
 2. **Tune balance** from that playtest (enemy damage and speed, throw damage, weapon feel). This is the first time the numbers can change.
-3. **Content:** give the island a mission objective, fill its reserved sites, add enemy variety and a boss (depends on decision 3).
+3. **Content:** give the island a mission objective and enemies and loot at its six points of interest, add enemy variety and a boss (depends on decision 3).
 4. **Hub and art pass:** brighten the dark interiors, refine layout and lighting, finalise briefing text and images.
 5. **Split up `main.cpp`** so level switching, saves and menu actions are easier to test.
 6. **CI** so builds and tests run automatically on Linux and Windows.
@@ -112,15 +116,15 @@
 ## Overall Stage
 **Vertical slice, pre-alpha (v0.1.0).** Flow: main menu -> Level 01 (escape gauntlet) -> briefing -> Kodiak Island hub -> mission gates (Level 01, practice range, open island). The island is a single contiguous basin with modular points of interest, no streaming.
 
-## Health Check (verified 2026-11-27)
+## Health Check (verified 2026-12-05)
 | Item | Result |
 |---|---|
-| Unit tests | **362 test cases, all passing.** On a fresh checkout of the commit: 100% pass in Debug and Release, stable in 3 random orders, and via `ctest` |
-| Compiler warnings | **0** in project code (game and tests, Debug and Release, GCC on Linux) |
+| Unit tests | **457 test cases, all passing** via `ctest` on the working tree (Release build) |
+| Compiler warnings | **0** in project code (game and tests, GCC on Linux) |
 | Working tree | Clean. `saves/` (player saves) and `build-*/` are git-ignored |
-| Game launched or played | **Not played.** Offscreen frames of the world, the combat HUD and both menus were rendered through the real renderer on the GPU (RX 6700 XT, Mesa, GL 4.6): shaders compile with no GL errors and the images were inspected. Input, audio, feel, and the live game loop (including the save, Continue and pause-menu actions in `main.cpp`) are unverified; only their logic is unit-tested |
-| Linux binary | `build/Carnage` in the repo folder predates the latest work; rebuild before playing |
-| Code size | About 14.0k lines in `src/` and 9.8k in `tests/`. Largest: `main.cpp` 1290, `Renderer.cpp` 856, `Level.cpp` 644 |
+| Game launched or played | **Not played.** Offscreen frames of the world, the combat HUD, both menus and the driver's view (cockpit, gauges, speed lines, head turned, the enter prompt) were rendered through the real renderer on the GPU (RX 6700 XT, Mesa, GL 4.6): shaders compile with no GL errors and the images were inspected. Input, audio, feel, and the live game loop (the save, Continue and pause-menu actions, boarding and leaving a vehicle, the hit-stop on roadkill, all in `main.cpp`) are unverified; only their logic is unit-tested |
+| Linux binary | `build/Carnage` in the repo folder predates the latest work; rebuild before playing. **Build note:** a full build currently stops at the very last step on Linux: `CMakeLists.txt` copies `THIRD_PARTY_LICENSES.txt` but the committed file is `third_party_licenses.txt` (case differs). The game links fine; fix the name in one place |
+| Code size | About 15.3k lines in `src/` and 12.0k in `tests/`. Largest: `main.cpp` 1461, `Renderer.cpp` 856, `Vehicle.cpp` 674 |
 | Open TODO/FIXME markers | None |
 
 ## Completed Features
@@ -135,14 +139,16 @@
 - **Kodiak hub and level network:** `kodiak_hub.lvl` (landing pad, plaza, command post, east yard) with three animated portal gates; `kodiak_range.lvl` practice level. `LevelGraph` checks every portal, `next_level`, spawn and briefing at startup.
 - **Performance:** a uniform-grid broadphase for world queries (bit-identical results, about 157x faster rays and 387x faster collision at 3000 blocks), and AI sleep/wake with light culling (wake 50 m, sleep 65 m; `EnemyConfig` untouched).
 - **Modular levels and open-world environment:** an `include` record places POI files with offset and quarter-turn rotation, with cycle and collision reporting; `environment visibility= far= shadow= snow=` sets fog, far plane, shadow reach and weather per level.
-- **Kodiak Island** (`kodiak_island.lvl`): 1 km x 1.4 km basin with roads, ridges, boulders, 21 lights, 17 enemies and two POIs (docks, relay tower). Reached from Level 01 and from the hub.
+- **Kodiak Island** (`kodiak_island.lvl`, generated once and now edited by hand): a 1 km x 1.4 km basin with no perimeter wall. Stepped jagged coastal rock (about 1.5 m per ledge, no two neighbours alike) drops into a freezing `water_ice` sea; headlands and sea stacks frame it. A frozen ravine at z -565..-535 cuts it east-west with ice ramps and two bridges (rusted deck, hazard-striped guardrails, 10 m clear). A road network (all tops 2 cm above ground) links six POIs: docks, relay tower, fuel depot, cannery, radar station, old bunker. 592 blocks, glacial ridges, boulder, scrap and container cover, road lamps, patrols and pickups. A world query touches about 29 of the 592 blocks. Reached from Level 01 and from the hub.
+- **Sea hazard:** the new `do=respawn` trigger (repeating while you stand in it) sits along every coast and as a catch-all under the island: whoever or whatever ends up in the water is put back at the last checkpoint, health kept, level state kept; a vehicle in it goes back where it was parked.
+- **Vehicles** (`src/game/Vehicle.hpp/.cpp`, `vehicle` record in `.lvl`): no wheel or suspension simulation. One body follows the ground under four corner samples (climbs ramps up to about 30 degrees, steps onto roads and bridges, leaves the ground off a lip and lands with an impact) and is kept out of walls by three circles through the same broadphase `World` the player uses, in sub-steps so nothing tunnels even across a long frame. Throttle, brake, reverse, speed-scaled steering, lateral grip that the handbrake releases into a drift, a boost tank that drains, locks when empty and refills after a pause, surface-dependent top speed and grip (the jeep is quick on tarmac and slow on snow and ice), gravity along slopes (the jeep labours uphill, the snowcat barely notices), a small scrape cost against walls, and a glancing hit swings the nose along the wall instead of grinding to a halt. `E` boards a nearby vehicle you are looking at (when it is nearly stopped); leaving picks the driver's side, then the other sides, checking for ground, water, walls, a thin wall in between and headroom, and refuses (with a message) if you are fast, airborne or boxed in. The camera rides on the vehicle's frame with a 110 degree head turn, a speed-dependent FOV kick, engine and surface rumble and speed lines at turbo; a procedural roll-cage, dash with speed and boost gauges, and steering wheel are drawn in view space. Roadkill (10 m/s or more, in the direction of travel, 0.5 s per-target cooldown) deals damage proportional to speed (snowcat 5 per m/s, jeep 7.5), slows the vehicle a little (the jeep less), freezes the game briefly, shakes the camera and splatters decals through the normal hit events. The jeep takes half the damage a driver would, the snowcat 85%. A save taken while driving is identical to one on foot, and every load, death, teleport and sea hazard leaves you on foot. HUD: `[E] ENTER SNOWCAT` / `[E] ENTER JEEP`, then speed (km/h), turbo bar and `[E] EXIT`; the crosshair, ammo and momentum bar are hidden while driving.
 - **Materials and shaders:** six texture-backed materials (`concrete_worn`, `metal_rusted`, `asphalt_wet`, `snow_packed`, `hazard_trim`, `grate_industrial`) and an animated `portal`, chosen with `mat=<name>`; textures are generated on the CPU and can be replaced from `assets/textures/`. Triplanar world-space sampling, snow on upward-facing weathered surfaces, animated hazard and portal light, speed lines and crimson vignette.
 - **Floor and depth fixes:** no two drawn top faces share a plane (roads sit 2 cm above the ground; overlapping footprints were carved apart), enforced by `LevelAudit` (`findCoplanarTops`, `findSnowyInteriors`) in the tests. Interiors (hub command post, docks warehouse) have their own tile floors so snow does not settle indoors. The camera uses a reversed-Z projection: at 1 km the old projection could not separate surfaces closer than 1.6 m, the new one separates 1 mm.
 - **Saves** (`src/game/SaveSystem`): one `save` record at `saves/slot<N>.sav` (slots 1-9): level, last checkpoint, health and armor, weapons and ammo, off hand, completed missions. Written on a checkpoint, a portal, a level transition and a level completion, and by the pause menu or `save [slot]`; read by Continue or `load [slot]`. It never stores entity state, so a load rebuilds the level at the checkpoint. Missing, empty, oversized, binary or mangled files are rejected with a `[WRN]` (a fuzz test checks every truncation and byte change); out-of-range values are clamped and unknown weapons dropped. Completed missions persist across New Game and unlock Select Level / Hub.
 - **Combat HUD** (`src/game/HudState` rules, `Hud.cpp` drawing): momentum gauge (full at twice sprint speed; the overdrive tier starts where the speed lines do), `[E] SEIZE` prompt, human-shield integrity bar with the throw prompt, fading directional damage arcs, and below 25 HP a heartbeat vignette and pulsing crosshair brackets. Crimson / amber / steel palette.
 - **Menus:** main (New Game, Continue with the saved level shown, Select Level / Hub, Settings, Quit) and pause (Resume, Load Last Checkpoint, Save Checkpoint, Restart Level, Settings, Quit to Main Menu). Mouse and keyboard (`Up`/`Down`/`W`/`S` + `Enter`/`Space`, `Esc` resumes); unavailable rows are dimmed and cannot be chosen.
-- **Dev tools:** backtick console (`god`, `infammo`, `noclip`, `freeze`, `stats`, `spawn`, `kill_all`, `tp`, `open_door`/`close_door`, `level`, `briefing`, `save`/`load [slot]`, `progress`, `timescale`, `win`, and others), F3 dev menu, F4 profiler.
-- **Tests:** 362 cases across movement, combat and weapons, levels, prompts, briefings, the hub, broadphase, sleep/wake, includes, materials and textures, post effects, the floor audit and depth, saves, the HUD state and the menus. Each work package's tests were mutation-checked (deliberate bugs injected to confirm the suite catches them).
+- **Dev tools:** backtick console (`vehicle`, `god`, `infammo`, `noclip`, `freeze`, `stats`, `spawn`, `kill_all`, `tp`, `open_door`/`close_door`, `level`, `briefing`, `save`/`load [slot]`, `progress`, `timescale`, `win`, and others), F3 dev menu, F4 profiler.
+- **Tests:** 457 cases across movement, combat and weapons, levels, prompts, briefings, the hub, broadphase, sleep/wake, includes, materials and textures, post effects, the floor audit and depth, saves, the HUD state and the menus, the island (audits, coast, bridges, hazards, broadphase cost) and vehicles. Each work package's tests were mutation-checked (deliberate bugs injected to confirm the suite catches them).
 
 ## Work Done in This Roadmap
 | Commit | What |
@@ -165,29 +171,33 @@
 | `ed6bdb3` | (another contributor) Milestone 3: combat HUD state, low-health pulse, menu rows, `scripts/release.sh` |
 | `643286e` | Milestone 3 follow-up: fixes `throwReady` (a mutation-test value was committed in `ed6bdb3`), a menu refocus edge case, tests, README |
 | `6970b6f` | STATUS.md update |
+| `34a5b08` | Milestone A: Kodiak Island natural coast and freezing sea, ravine with two bridges, four new POIs, `do=respawn` hazard, `water_ice` material |
+| `3664857` | Milestone B: drivable snowcat and Syndicate jeep, cockpit view, roadkill, vehicle HUD |
 
-**Bugs found and fixed this roadmap:** the ceiling shove; `World::setDoorOpen(-1)` disabling every ordinary block; the player starting at the controller's default position; enter-triggered doors announcing "SECTOR CLEARED"; a POI spawn 0.3 m above ground; **all floors were lit as if facing down** (a shader sidedness bug found by rendering real frames, which unit tests could not see); road slabs coplanar with the ground (flicker); and an injected-bug value that slipped into commit `ed6bdb3` (fixed in `643286e`).
+**Bugs found and fixed this roadmap:** the ceiling shove; while building vehicles, mutation testing exposed two real flaws before they shipped: on a long steep slope the ground samples dropped out, so the body lost its footing and the ramp was treated as a wall that threw the jeep 5 m back (now samples allow for slope and sit inside the collision circles, covered by a regression test), and the drift did not work because velocity was turned along with the heading (so grip never had anything to fight); and the earlier ones: `World::setDoorOpen(-1)` disabling every ordinary block; the player starting at the controller's default position; enter-triggered doors announcing "SECTOR CLEARED"; a POI spawn 0.3 m above ground; **all floors were lit as if facing down** (a shader sidedness bug found by rendering real frames, which unit tests could not see); road slabs coplanar with the ground (flicker); and an injected-bug value that slipped into commit `ed6bdb3` (fixed in `643286e`).
 
 ## Known Issues and Tech Debt
 1. **Balance is untuned.** `EnemyConfig` in `src/game/Enemy.hpp` is labelled "all values are untuned guesses", and weapon, movement and throw numbers are unreviewed. Deliberately untouched until a playtest.
 2. **Unverified in the live game.** The tutorial HUD, briefing backdrop and text layout, audio, portals, level switching, and the save / Continue / pause-menu wiring in `main.cpp` compile and their logic is unit-tested, but none of it has been seen or heard in a running game.
 3. **Hub and range are first passes.** Layout, dimensions, lighting and pacing were authored from the level format alone.
 4. **Briefing text and heading are placeholders.** The four-beat briefing and its images are committed; the title is a stand-in.
-5. **`main.cpp` is large** (1290 lines) and holds the whole game loop, level switching, save handling and console commands.
+5. **`main.cpp` is large** (1461 lines) and holds the whole game loop, level switching, save handling and console commands.
 6. **Build needs the network.** CMake fetches dependencies through FetchContent, and GLAD generation needs Python with jinja2.
 7. **Saves are checkpoint-only.** Loading rebuilds the level, so enemies, doors and cleared sectors start fresh (by design). Hub gates are not visually locked or marked cleared; only Select Level / Hub is gated. One autosave slot; slots 2-9 are console-only. The weapon list is stored but every weapon is always available (no unlock mechanic exists).
 8. **The throw key is the grab key (`E`), not the left mouse button.** Left mouse still fires the weapon while holding a shield. The shield HUD shows the real bound key; its "READY / GRIP" pip is cosmetic (the throw has no charge).
 9. **Coplanar faces are prevented only in the shipped levels.** Reverse-Z fixes distance flicker, but two faces in exactly the same plane would still z-fight at any distance; the audit tests catch this for shipped levels, and new levels must keep to the rule.
 10. **The shader has no notion of a roof**, so snow settles on any upward-facing weathered surface in a level that sets `snow=`. Shipped levels use tile for interiors and a test enforces it; new levels must follow suit.
 11. **Interiors are dark and noisy** (hub command post, Level 01), and Level 01 still uses the older materials. Grating is opaque (holes are drawn dark, not see-through, and solid for collision).
+12. **Vehicles: handling is untuned and unfelt.** Every number is in the `kSnowcat` / `kJeep` tables in `Vehicle.cpp`. Parked vehicles are not solid to the player or enemies; there is no engine or tyre sound; vehicles do not collide with each other; a driver takes no damage from crashes (only from enemies, scaled by armour); boost on the jeep is the weaker of the two; the only vehicle light is a headlight added while one is driven.
+13. **The island has no mission, no objective trigger and few enemies at the new POIs.** They are built spaces, not content. The island file was generated by a one-off script that is not in the repo; the `.lvl` files are now the source of truth.
 
 ## Not Yet Started or Missing
-- More mission levels. Only Level 01 is a real mission; the hub's gates lead to it, the practice range and the open island (two POIs, no mission objective yet).
-- The remaining Kodiak POIs (the island file reserves sites for a fuel depot, cannery, radar station and old bunker).
+- More mission levels. Only Level 01 is a real mission; the hub's gates lead to it, the practice range and the open island (six POIs blocked out, no mission objective yet).
+- Content for the island POIs: objectives, enemies, loot.
 - Enemy variety beyond Melee and Ranged (no heavy, shielded, charger or boss), and a boss encounter.
 - Art: one humanoid mesh and one pillar prop. Audio: one music track; sound effects appear to be code-generated (not confirmed).
 - Visible mission progress on the hub gates, more save slots in the menu, and saving mid-level world state (deliberately out of scope).
 - CI. Local build and release scripts exist (`scripts/build.sh` for Linux and a MinGW-w64 Windows build, `scripts/release.sh` to package and publish), but nothing runs automatically.
 
 ---
-*Status was derived from the git history, the source, and test runs (fresh-checkout Debug and Release builds, 362 test cases, plus offscreen GPU renders). It was not derived from a gameplay session.*
+*Status was derived from the git history, the source, and test runs (457 test cases, plus offscreen GPU renders). It was not derived from a gameplay session.*
