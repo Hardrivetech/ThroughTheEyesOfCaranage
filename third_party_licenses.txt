@@ -1,0 +1,28 @@
+THROUGH THE EYES OF CARNAGE — THIRD-PARTY SOFTWARE NOTICES
+
+This software incorporates components from the following open-source projects:
+
+1. GLFW (v3.4)
+   License: zlib/libpng License
+   Copyright (c) 2002-2006 Marcus Geelnard
+   Copyright (c) 2006-2019 Camilla Löwy
+
+2. GLM — OpenGL Mathematics (v1.0.1)
+   License: The Happy Bunny License (Modified MIT) / MIT License
+   Copyright (c) 2005 - G-Truc Creation
+
+3. GLAD2 (v2.0.8)
+   License: MIT / Public Domain (Generated loader code)
+   Copyright (c) 2013-2024 David Herberth
+
+4. stb_image
+   License: MIT / Public Domain (Unlicense)
+   Copyright (c) 2017 Sean Barrett
+
+5. miniaudio
+   License: MIT-0 (MIT No Attribution) / Public Domain
+   Copyright (c) 2024 David Reid
+
+6. Catch2 (v3.7.1 — Test builds only)
+   License: Boost Software License 1.0
+   Copyright (c) 2022 Two Blue Cubes Ltd.

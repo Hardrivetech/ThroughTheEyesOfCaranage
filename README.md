@@ -8,29 +8,29 @@
 
 ## Key Architectural Features
 
-* **Custom C++23 engine** on OpenGL 4.6, with a small set of focused libraries instead of a commercial engine (see [Dependencies](#dependencies)).
-* **Deterministic 60 Hz loop:** fixed-timestep simulation for consistent physics, combat timing and state updates.
-* **O(1) particle and decal systems:** fixed memory pools for blood, sparks and world decals, with automatic culling and ring-buffer management.
-* **3D spatial audio:** a custom mixer with distance attenuation, panning and occlusion, relative to the player camera.
-* **Developer suite:** a unit-tested console command registry, a live dev menu and an F4 profiler.
+- **Custom C++23 engine** on OpenGL 4.6, with a small set of focused libraries instead of a commercial engine (see [Dependencies](#dependencies)).
+- **Deterministic 60 Hz loop:** fixed-timestep simulation for consistent physics, combat timing and state updates.
+- **O(1) particle and decal systems:** fixed memory pools for blood, sparks and world decals, with automatic culling and ring-buffer management.
+- **3D spatial audio:** a custom mixer with distance attenuation, panning and occlusion, relative to the player camera.
+- **Developer suite:** a unit-tested console command registry, a live dev menu and an F4 profiler.
 
 ---
 
 ## Current Feature Set (Vertical Slice)
 
-* **Momentum movement:** sprint, slide, jump / vault, wall-run, ramps and ledges.
-* **Combat:**
-  * Hitscan weapons: Pistol, SMG and Shotgun.
-  * A Rocket Launcher with explosions.
-  * Fists and picked-up melee items (pipe, bat, barrel).
-  * **Dual-wield:** an optional left-hand weapon, with a modifier key for left-hand actions.
-* **Enemies:** melee (lunge) and ranged (hitscan) AI with line-of-sight, vision-cone and hearing checks.
-* **Seize / grab / human shield / throw:** a heavy melee hit staggers an enemy. A staggered enemy can be grabbed, used as a human shield that absorbs hitscan fire, or thrown to damage others.
-* **3-sector level flow:** corridor, arena and pit. Clearing a sector opens its door or gate, clearing the pit completes the level, and checkpoints are placed along the way.
-* **Player health:** health and armor with i-frames, plus a death and checkpoint-respawn flow.
-* **Combat HUD:** a momentum gauge that fills towards sprint and turns crimson in the speed-line tier, a `[E] SEIZE` prompt for a staggered enemy, a human-shield integrity bar with the throw prompt, fading directional damage arcs around the crosshair, and a heartbeat vignette and crosshair warning below 25 HP.
-* **Menus:** the main menu (New Game, Continue, Select Level / Hub, Settings, Quit) and the pause menu (`Esc`: Resume, Load Last Checkpoint, Save Checkpoint, Restart Level, Settings, Quit to Main Menu), usable by mouse or keyboard (`Up`/`Down` or `W`/`S`, then `Enter` or `Space`). Rebindable keys are saved to `carnage_settings.ini`.
-* **Saves:** checkpoint and mission-progress saves (below).
+- **Momentum movement:** sprint, slide, jump / vault, wall-run, ramps and ledges.
+- **Combat:**
+  - Hitscan weapons: Pistol, SMG and Shotgun.
+  - A Rocket Launcher with explosions.
+  - Fists and picked-up melee items (pipe, bat, barrel).
+  - **Dual-wield:** an optional left-hand weapon, with a modifier key for left-hand actions.
+- **Enemies:** melee (lunge) and ranged (hitscan) AI with line-of-sight, vision-cone and hearing checks.
+- **Seize / grab / human shield / throw:** a heavy melee hit staggers an enemy. A staggered enemy can be grabbed, used as a human shield that absorbs hitscan fire, or thrown to damage others.
+- **3-sector level flow:** corridor, arena and pit. Clearing a sector opens its door or gate, clearing the pit completes the level, and checkpoints are placed along the way.
+- **Player health:** health and armor with i-frames, plus a death and checkpoint-respawn flow.
+- **Combat HUD:** a momentum gauge that fills towards sprint and turns crimson in the speed-line tier, a `[E] SEIZE` prompt for a staggered enemy, a human-shield integrity bar with the throw prompt, fading directional damage arcs around the crosshair, and a heartbeat vignette and crosshair warning below 25 HP.
+- **Menus:** the main menu (New Game, Continue, Select Level / Hub, Settings, Quit) and the pause menu (`Esc`: Resume, Load Last Checkpoint, Save Checkpoint, Restart Level, Settings, Quit to Main Menu), usable by mouse or keyboard (`Up`/`Down` or `W`/`S`, then `Enter` or `Space`). Rebindable keys are saved to `carnage_settings.ini`.
+- **Saves:** checkpoint and mission-progress saves (below).
 
 ---
 
@@ -43,6 +43,7 @@ src/
 ├── game/         # Movement, camera feel, weapons, combat, enemy AI, interaction, triggers, world, level loader
 ├── gfx/          # Meshes, shaders, humanoid model, particle system and decals
 └── ui/           # Menus and text rendering
+sdk/              # MIT-licensed modding headers, sample configs, and level/briefing templates
 assets/           # Shaders, meshes, audio, levels (assets/levels/*.lvl) and briefings (assets/briefings/*.brf)
 third_party/      # Vendored single-header libraries (stb_image, miniaudio)
 tests/            # Catch2 unit tests
@@ -93,10 +94,10 @@ landing pad (south) -> plaza -> command post (north, door 0)  -> gate: Level 01 
                           \-> east yard   (east,  door 1)  -> gate: Proving Ground (practice range)
 ```
 
-* Doors open by themselves when you walk up to them (an `enter` trigger with `do=open_door`), from either side. Each zone has a checkpoint.
-* The glowing gates are portals. `kodiak_range.lvl` is a small practice level (targets, enemies, pickups, cover) with a gate back to the hub.
-* The flow: new game -> Level 01 -> its briefing -> the hub (arriving on the landing pad) -> pick a gate. Quitting to the main menu always makes New Game start Level 01 again; Continue and Select Level use the save.
-* At startup the game checks the whole network (every portal and `next_level` target exists, every arrival spawn exists, every briefing loads, every level has a way back) and logs anything broken.
+- Doors open by themselves when you walk up to them (an `enter` trigger with `do=open_door`), from either side. Each zone has a checkpoint.
+- The glowing gates are portals. `kodiak_range.lvl` is a small practice level (targets, enemies, pickups, cover) with a gate back to the hub.
+- The flow: new game -> Level 01 -> its briefing -> the hub (arriving on the landing pad) -> pick a gate. Quitting to the main menu always makes New Game start Level 01 again; Continue and Select Level use the save.
+- At startup the game checks the whole network (every portal and `next_level` target exists, every arrival spawn exists, every briefing loads, every level has a way back) and logs anything broken.
 
 ---
 
@@ -110,11 +111,11 @@ beat text="You made it out of the facility.\nNobody was supposed to." sfx=impact
 beat text="Every door behind you is sealed." image=briefings/level01_a.png hold=4
 ```
 
-* `text` is up to 360 characters and 8 explicit lines (`\n` is a line break); long lines word-wrap automatically. Only characters the HUD font can draw are allowed (letters, digits and `. - + : ! % / < > [ ] , _ = ( ) ' ? * ; | @ ~`).
-* `image` is optional and relative to `assets/` (`.png`, `.jpg`, `.jpeg`, `.bmp`). A missing image shows a plain dark background and logs a warning.
-* `hold` is how many seconds a beat stays after its text has finished appearing (default 4). `sfx` is `none`, `click`, `impact` or `explosion`. `music=1` plays the title-screen track while the briefing runs.
-* **Controls:** `SPACE` / `ENTER` finish the text, then move to the next beat; `ESC` skips the whole briefing at any time. `SPACE` / `ENTER` are ignored for the first 0.3 s so keys mashed at the end of a fight don't skip it by accident.
-* To preview one in game, open the console and run `briefing <id>`, then close the console.
+- `text` is up to 360 characters and 8 explicit lines (`\n` is a line break); long lines word-wrap automatically. Only characters the HUD font can draw are allowed (letters, digits and `. - + : ! % / < > [ ] , _ = ( ) ' ? * ; | @ ~`).
+- `image` is optional and relative to `assets/` (`.png`, `.jpg`, `.jpeg`, `.bmp`). A missing image shows a plain dark background and logs a warning.
+- `hold` is how many seconds a beat stays after its text has finished appearing (default 4). `sfx` is `none`, `click`, `impact` or `explosion`. `music=1` plays the title-screen track while the briefing runs.
+- **Controls:** `SPACE` / `ENTER` finish the text, then move to the next beat; `ESC` skips the whole briefing at any time. `SPACE` / `ENTER` are ignored for the first 0.3 s so keys mashed at the end of a fight don't skip it by accident.
+- To preview one in game, open the console and run `briefing <id>`, then close the console.
 
 Malformed lines are skipped and reported in the log (`file:line: message`), exactly like level files.
 
@@ -160,21 +161,21 @@ Developer keys: `` ` `` (backtick) opens the console, `F3` toggles the dev menu 
 
 ### Console commands
 
-* `god`: toggle invulnerability
-* `infammo`: infinite ammunition
-* `noclip`: fly through geometry (`Space` ascend, `Ctrl` descend, `Shift` fast)
-* `freeze`: toggle enemy AI updates
-* `stats`: render telemetry and performance readouts
-* `spawn <melee|ranged> [n]`: spawn enemies
-* `kill_all`: kill all active enemies
-* `tp x y z` / `tp <spawn name>`: teleport the player to coordinates or to one of the level's spawns (`tp` with a bad name lists them)
-* `open_door <id>` / `close_door <id>`: control doors and gates (an unknown id lists the level's doors)
-* `timescale <val>`: scale simulation speed
-* `win`: trigger level completion (Level 01 then plays its briefing and moves on to the hub)
-* `level <id> [spawn]`: jump to a level, e.g. `level kodiak_hub`, `level kodiak_range from_kodiak_hub`
-* `briefing <id>`: preview a briefing from `assets/briefings/`
-* `save [slot]` / `load [slot]`: write or load a save (slots 1-9, default 1). `load` rebuilds the saved level at its checkpoint
-* `progress`: list the completed missions and whether the hub is unlocked
+- `god`: toggle invulnerability
+- `infammo`: infinite ammunition
+- `noclip`: fly through geometry (`Space` ascend, `Ctrl` descend, `Shift` fast)
+- `freeze`: toggle enemy AI updates
+- `stats`: render telemetry and performance readouts
+- `spawn <melee|ranged> [n]`: spawn enemies
+- `kill_all`: kill all active enemies
+- `tp x y z` / `tp <spawn name>`: teleport the player to coordinates or to one of the level's spawns (`tp` with a bad name lists them)
+- `open_door <id>` / `close_door <id>`: control doors and gates (an unknown id lists the level's doors)
+- `timescale <val>`: scale simulation speed
+- `win`: trigger level completion (Level 01 then plays its briefing and moves on to the hub)
+- `level <id> [spawn]`: jump to a level, e.g. `level kodiak_hub`, `level kodiak_range from_kodiak_hub`
+- `briefing <id>`: preview a briefing from `assets/briefings/`
+- `save [slot]` / `load [slot]`: write or load a save (slots 1-9, default 1). `load` rebuilds the saved level at its checkpoint
+- `progress`: list the completed missions and whether the hub is unlocked
 
 ---
 
@@ -241,4 +242,8 @@ The aggressive industrial death metal and cybergrind soundtrack is composed and 
 ---
 
 ## License
-Developed independently by Hardrive Technologies / Driveby Studios ([hardrivetech.net](https://hardrivetech.net)). All rights reserved.
+**Through the Eyes of Carnage** uses a split-licensing model by **Hardrive Technologies / Drive-By Studios** ([hardrivetech.net](https://hardrivetech.net)):
+
+- **Core Engine, Game Code, Levels, Briefings & Soundtrack (Byt3TuneZ):** Proprietary — **All Rights Reserved** (see [`LICENSE`](LICENSE)). Unauthorized copying, commercial redistribution, or asset extraction is prohibited.
+- **Modding SDK (`sdk/` & Modding Templates):** Licensed under the **MIT License** (see [`sdk/LICENSE`](sdk/LICENSE)), allowing players and creators to build, modify, and share community mods and custom configurations.
+- **Third-Party Libraries:** Open-source attributions are listed in [`THIRD_PARTY_LICENSES.txt`](THIRD_PARTY_LICENSES.txt).

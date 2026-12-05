@@ -1,0 +1,14 @@
+Copyright (c) 2026 Hardrive Technologies / Drive-By Studios (hardrivetech.net). All Rights Reserved.
+
+PROPRIETARY SOFTWARE AND ASSET LICENSE
+
+Unless explicitly stated otherwise in a subdirectory's LICENSE file (such as the
+MIT-licensed Modding SDK located in `sdk/`), all source code (`src/`, `tests/`),
+compiled binaries, shaders, 3D models, textures, official level files (`.lvl`),
+briefing files (`.brf`), and original soundtrack/audio composed by Byt3TuneZ
+are the exclusive, proprietary property of Hardrive Technologies / Drive-By Studios.
+
+Unauthorized copying, reverse engineering, modification, public disclosure, or
+commercial distribution of any proprietary portion of this software or its assets
+is strictly prohibited without prior written permission from Hardrive Technologies /
+Drive-By Studios.
