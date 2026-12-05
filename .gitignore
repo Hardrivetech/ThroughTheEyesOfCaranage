@@ -37,7 +37,7 @@ rules.ninja
 Thumbs.db
 desktop.ini
 AGENTS.md
-
+next_prompt.md
 
 # Binary outputs
 *.exe
