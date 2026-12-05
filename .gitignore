@@ -36,6 +36,8 @@ rules.ninja
 .DS_Store
 Thumbs.db
 desktop.ini
+AGENTS.md
+
 
 # Binary outputs
 *.exe

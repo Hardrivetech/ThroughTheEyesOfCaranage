@@ -1,0 +1,91 @@
+name: Gemini PM Handoff
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - "STATUS.md"
+
+permissions:
+  contents: read
+
+jobs:
+  generate-next-task:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 5
+
+      - name: Generate next task via Gemini API
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess, urllib.request
+
+          api_key = os.environ["GEMINI_API_KEY"]
+          with open("STATUS.md", "r", encoding="utf-8") as f:
+              status_md = f.read()
+
+          git_log = subprocess.check_output(
+              ["git", "log", "-n", "5", "--oneline"], text=True
+          ).strip()
+          diff_stat = subprocess.check_output(
+              ["git", "diff", "--stat", "HEAD~1", "HEAD"], text=True
+          ).strip()
+
+          system_instruction = (
+              "You are the Technical PM for 'Through the Eyes of Carnage', a C++23 / OpenGL 4.6 "
+              "first-person action game by Hardrive Technologies / Drive-By Studios. "
+              "Based on STATUS.md and recent git history, write ONE clear, copy-pasteable "
+              "implementation prompt for GitHub Copilot in Zed IDE covering target files, "
+              "edge cases, CMake/Ninja/Catch2 test checks, and updating STATUS.md."
+          )
+
+          prompt_text = (
+              f"## Recent Commits\n{git_log}\n\n"
+              f"## Last Diff Stat\n{diff_stat or '(none)'}\n\n"
+              f"## STATUS.md\n{status_md}"
+          )
+
+          url = (
+              "https://generativelanguage.googleapis.com/v1beta/models/"
+              f"gemini-4-hydrogen:generateContent?key={api_key}"
+          )
+          payload = json.dumps({
+              "system_instruction": {
+                  "parts": [{"text": system_instruction}]
+              },
+              "contents": [
+                  {"parts": [{"text": prompt_text}]}
+              ],
+          }).encode("utf-8")
+
+          req = urllib.request.Request(
+              url,
+              data=payload,
+              headers={"Content-Type": "application/json"},
+              method="POST",
+          )
+          with urllib.request.urlopen(req, timeout=60) as resp:
+              data = json.loads(resp.read().decode("utf-8"))
+
+          output = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+          with open(".next_prompt.md", "w", encoding="utf-8") as out:
+              out.write(output + "\n")
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as s:
+                  s.write("## Next Copilot Task (from Gemini API)\n\n")
+                  s.write(output + "\n")
+          PY
+
+      - name: Upload NEXT_TASK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: next-copilot-task
+          path: .next_prompt.md
+          retention-days: 14
