@@ -1,3 +1,4 @@
+[![Gemini PM Handoff](https://github.com/Hardrivetech/ThroughTheEyesOfCaranage/actions/workflows/pm-handoff.yml/badge.svg)](https://github.com/Hardrivetech/ThroughTheEyesOfCaranage/actions/workflows/pm-handoff.yml)
 # Through the Eyes of Carnage
 
 **Through the Eyes of Carnage** is a high-octane, hyper-kinetic first-person action game in the *Hardcore Henry* style, built on a custom C++23 engine. It features momentum movement, dual-wield and melee combat, enemy seize / human-shield / throw mechanics, multi-sector level progression, and an industrial cybergrind soundtrack.
