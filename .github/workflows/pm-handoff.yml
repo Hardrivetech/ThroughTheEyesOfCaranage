@@ -30,6 +30,7 @@ jobs:
 
       - name: Generate next task via GitHub Copilot CLI
         env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
         run: |
           set -euo pipefail
@@ -44,23 +45,23 @@ jobs:
           STATUS_CONTENT=$(cat STATUS.md)
 
           PROMPT=$(cat <<EOF
-You are the Technical PM for "Through the Eyes of Carnage", a C++23 / OpenGL 4.6 first-person action game by Hardrive Technologies / Drive-By Studios.
-Read the repository context and STATUS.md below, then write ONE clear, copy-pasteable implementation prompt for GitHub Copilot in Zed IDE covering:
-- exact target files in src/, assets/, or tests/
-- edge cases and invariants (including 60 Hz loop, Memory.cpp / MinGW static runtime rules, and level/briefing loaders)
-- CMake + Ninja build and Catch2 test checks
-- updating STATUS.md when finished
+          You are the Technical PM for "Through the Eyes of Carnage", a C++23 / OpenGL 4.6 first-person action game by Hardrive Technologies / Drive-By Studios.
+          Read the repository context and STATUS.md below, then write ONE clear, copy-pasteable implementation prompt for GitHub Copilot in Zed IDE covering:
+          - exact target files in src/, assets/, or tests/
+          - edge cases and invariants (including 60 Hz loop, Memory.cpp / MinGW static runtime rules, and level/briefing loaders)
+          - CMake + Ninja build and Catch2 test checks
+          - updating STATUS.md when finished
 
-## Recent Commits
-${GIT_LOG}
+          ## Recent Commits
+          ${GIT_LOG}
 
-## Last Diff Stat
-${DIFF_STAT}
+          ## Last Diff Stat
+          ${DIFF_STAT}
 
-## STATUS.md
-${STATUS_CONTENT}
-EOF
-)
+          ## STATUS.md
+          ${STATUS_CONTENT}
+          EOF
+          )
 
           copilot -p "$PROMPT" -s --no-ask-user > next_prompt.md
 
