@@ -1,17 +1,13 @@
+# Build directories and CMake/Ninja outputs
 build/
+build-*/
+dist/
+dist-*/
 out/
-.vs/
-.cache/
-compile_commands.json
-
-# Build directories
-/build/
-/build-*/
-/dist/
-/dist-*/
-/out/
 /__cmake_systeminformation/
 .cmake/
+.cache/
+compile_commands.json
 CMakeCache.txt
 CMakeFiles/
 cmake-install.cmake
@@ -23,7 +19,27 @@ Makefile
 build.ninja
 rules.ninja
 
-# IDE specific files
+# Compiled binaries and libraries
+Carnage
+CarnageTests
+*.exe
+*.dll
+*.lib
+*.obj
+*.pdb
+*.ilk
+
+# AI PM / Copilot handoff scratch files
+next_prompt.md
+NEXT_TASK.md
+.handoff_packet.md
+AGENTS.md
+
+# Runtime saves and local settings
+/saves/
+carnage_settings.ini
+
+# IDE and editor files
 .vs/
 .vscode/
 *.vcxproj
@@ -36,16 +52,3 @@ rules.ninja
 .DS_Store
 Thumbs.db
 desktop.ini
-AGENTS.md
-next_prompt.md
-
-# Binary outputs
-*.exe
-*.dll
-*.lib
-*.obj
-*.pdb
-*.ilk
-
-# Player saves
-/saves/
