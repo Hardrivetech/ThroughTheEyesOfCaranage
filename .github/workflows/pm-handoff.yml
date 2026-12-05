@@ -5,6 +5,7 @@ on:
     branches: [ main ]
     paths:
       - "STATUS.md"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -23,18 +24,27 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           python3 - <<'PY'
-          import json, os, subprocess, urllib.request
+          import json, os, random, subprocess, sys, time, urllib.error, urllib.request
 
-          api_key = os.environ["GEMINI_API_KEY"]
+          api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+          if not api_key:
+              sys.exit("GEMINI_API_KEY secret is missing or empty.")
+
+          if not os.path.exists("STATUS.md"):
+              sys.exit("STATUS.md not found in repository root.")
+
           with open("STATUS.md", "r", encoding="utf-8") as f:
               status_md = f.read()
 
           git_log = subprocess.check_output(
               ["git", "log", "-n", "5", "--oneline"], text=True
           ).strip()
-          diff_stat = subprocess.check_output(
-              ["git", "diff", "--stat", "HEAD~1", "HEAD"], text=True
-          ).strip()
+          try:
+              diff_stat = subprocess.check_output(
+                  ["git", "diff", "--stat", "HEAD~1", "HEAD"], text=True
+              ).strip()
+          except subprocess.CalledProcessError:
+              diff_stat = "(initial commit)"
 
           system_instruction = (
               "You are the Technical PM for 'Through the Eyes of Carnage', a C++23 / OpenGL 4.6 "
@@ -50,29 +60,63 @@ jobs:
               f"## STATUS.md\n{status_md}"
           )
 
-          url = (
-              "https://generativelanguage.googleapis.com/v1beta/models/"
-              f"gemini-4-hydrogen:generateContent?key={api_key}"
-          )
           payload = json.dumps({
-              "system_instruction": {
-                  "parts": [{"text": system_instruction}]
-              },
-              "contents": [
-                  {"parts": [{"text": prompt_text}]}
-              ],
+              "system_instruction": {"parts": [{"text": system_instruction}]},
+              "contents": [{"parts": [{"text": prompt_text}]}],
           }).encode("utf-8")
 
-          req = urllib.request.Request(
-              url,
-              data=payload,
-              headers={"Content-Type": "application/json"},
-              method="POST",
-          )
-          with urllib.request.urlopen(req, timeout=60) as resp:
-              data = json.loads(resp.read().decode("utf-8"))
+          # Current Gemini API models with automatic fallback on 503/429 spikes
+          models = [
+              "gemini-4-hydrogen",
+              "gemini-3.8-flash",
+              "gemini-3.5-flash-lite",
+          ]
+          output = None
 
-          output = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+          for model in models:
+              url = (
+                  "https://generativelanguage.googleapis.com/v1beta/models/"
+                  f"{model}:generateContent"
+              )
+              for attempt in range(4):
+                  req = urllib.request.Request(
+                      url,
+                      data=payload,
+                      headers={
+                          "Content-Type": "application/json",
+                          "x-goog-api-key": api_key,
+                      },
+                      method="POST",
+                  )
+                  try:
+                      with urllib.request.urlopen(req, timeout=60) as resp:
+                          data = json.loads(resp.read().decode("utf-8"))
+                      output = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+                      print(f"Succeeded with model: {model}")
+                      break
+                  except urllib.error.HTTPError as e:
+                      err_body = e.read().decode("utf-8", errors="replace")
+                      print(
+                          f"[{model}] Attempt {attempt + 1} failed: HTTP {e.code} - {err_body}",
+                          file=sys.stderr,
+                      )
+                      if e.code in (429, 500, 502, 503, 504) and attempt < 3:
+                          sleep_s = (2 ** attempt) + random.uniform(0.5, 1.5)
+                          time.sleep(sleep_s)
+                          continue
+                      break
+                  except urllib.error.URLError as e:
+                      print(f"[{model}] Network error on attempt {attempt + 1}: {e}", file=sys.stderr)
+                      if attempt < 3:
+                          time.sleep((2 ** attempt) + random.uniform(0.5, 1.5))
+                          continue
+                      break
+              if output:
+                  break
+
+          if not output:
+              sys.exit("All Gemini API attempts failed after retries.")
+
           with open(".next_prompt.md", "w", encoding="utf-8") as out:
               out.write(output + "\n")
 
