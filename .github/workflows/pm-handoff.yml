@@ -1,4 +1,4 @@
-name: Gemini PM Handoff
+name: Copilot PM Handoff
 
 on:
   push:
@@ -20,117 +20,60 @@ jobs:
         with:
           fetch-depth: 5
 
-      - name: Generate next task via Gemini API
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install GitHub Copilot CLI
+        run: npm install -g @github/copilot
+
+      - name: Generate next task via GitHub Copilot CLI
         env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
         run: |
-          python3 - <<'PY'
-          import datetime, json, os, random, subprocess, sys, time, urllib.error, urllib.request
+          set -euo pipefail
 
-          def log(msg: str) -> None:
-              ts = datetime.datetime.now(datetime.timezone.utc).strftime("%H:%M:%S")
-              print(f"[{ts}] {msg}", flush=True)
+          if [[ ! -f "STATUS.md" ]]; then
+            echo "STATUS.md not found in repository root." >&2
+            exit 1
+          fi
 
-          api_key = os.environ.get("GEMINI_API_KEY", "").strip()
-          if not api_key:
-              sys.exit("GEMINI_API_KEY secret is missing or empty.")
+          GIT_LOG=$(git log -n 5 --oneline || true)
+          DIFF_STAT=$(git diff --stat HEAD~1 HEAD 2>/dev/null || echo "(initial commit)")
+          STATUS_CONTENT=$(cat STATUS.md)
 
-          if not os.path.exists("STATUS.md"):
-              sys.exit("STATUS.md not found in repository root.")
+          PROMPT=$(cat <<EOF
+You are the Technical PM for "Through the Eyes of Carnage", a C++23 / OpenGL 4.6 first-person action game by Hardrive Technologies / Drive-By Studios.
+Read the repository context and STATUS.md below, then write ONE clear, copy-pasteable implementation prompt for GitHub Copilot in Zed IDE covering:
+- exact target files in src/, assets/, or tests/
+- edge cases and invariants (including 60 Hz loop, Memory.cpp / MinGW static runtime rules, and level/briefing loaders)
+- CMake + Ninja build and Catch2 test checks
+- updating STATUS.md when finished
 
-          with open("STATUS.md", "r", encoding="utf-8") as f:
-              status_md = f.read()
+## Recent Commits
+${GIT_LOG}
 
-          git_log = subprocess.check_output(
-              ["git", "log", "-n", "5", "--oneline"], text=True
-          ).strip()
-          try:
-              diff_stat = subprocess.check_output(
-                  ["git", "diff", "--stat", "HEAD~1", "HEAD"], text=True
-              ).strip()
-          except subprocess.CalledProcessError:
-              diff_stat = "(initial commit)"
+## Last Diff Stat
+${DIFF_STAT}
 
-          system_instruction = (
-              "You are the Technical PM for 'Through the Eyes of Carnage', a C++23 / OpenGL 4.6 "
-              "first-person action game by Hardrive Technologies / Drive-By Studios. "
-              "Based on STATUS.md and recent git history, write ONE clear, copy-pasteable "
-              "implementation prompt for GitHub Copilot in Zed IDE covering target files, "
-              "edge cases, CMake/Ninja/Catch2 test checks, and updating STATUS.md."
-          )
+## STATUS.md
+${STATUS_CONTENT}
+EOF
+)
 
-          prompt_text = (
-              f"## Recent Commits\n{git_log}\n\n"
-              f"## Last Diff Stat\n{diff_stat or '(none)'}\n\n"
-              f"## STATUS.md\n{status_md}"
-          )
+          copilot -p "$PROMPT" -s --no-ask-user > next_prompt.md
 
-          payload = json.dumps({
-              "system_instruction": {"parts": [{"text": system_instruction}]},
-              "contents": [{"parts": [{"text": prompt_text}]}],
-              "generationConfig": {
-                  "maxOutputTokens": 1200,
-                  "temperature": 0.4,
-              },
-          }).encode("utf-8")
+          if [[ ! -s "next_prompt.md" ]]; then
+            echo "Copilot CLI produced an empty next_prompt.md." >&2
+            exit 1
+          fi
 
-          models = [
-              "gemini-3.8-flash",
-              "gemini-3.5-flash-lite",
-              "gemini-4-hydrogen",
-          ]
-          output = None
-
-          for model in models:
-              url = (
-                  "https://generativelanguage.googleapis.com/v1beta/models/"
-                  f"{model}:generateContent"
-              )
-              for attempt in range(2):
-                  log(f"Requesting model={model} (attempt {attempt + 1}/2)...")
-                  req = urllib.request.Request(
-                      url,
-                      data=payload,
-                      headers={
-                          "Content-Type": "application/json",
-                          "x-goog-api-key": api_key,
-                      },
-                      method="POST",
-                  )
-                  try:
-                      with urllib.request.urlopen(req, timeout=35) as resp:
-                          data = json.loads(resp.read().decode("utf-8"))
-                      output = data["candidates"][0]["content"]["parts"][0]["text"].strip()
-                      log(f"Succeeded with model={model}")
-                      break
-                  except urllib.error.HTTPError as e:
-                      err_body = e.read().decode("utf-8", errors="replace")
-                      log(f"[{model}] HTTP {e.code}: {err_body}")
-                      if e.code in (429, 500, 502, 503, 504) and attempt < 1:
-                          time.sleep(1.5 + random.uniform(0.2, 0.8))
-                          continue
-                      break
-                  except (TimeoutError, urllib.error.URLError, OSError) as e:
-                      log(f"[{model}] Timeout/network error: {e}")
-                      if attempt < 1:
-                          time.sleep(1.5 + random.uniform(0.2, 0.8))
-                          continue
-                      break
-              if output:
-                  break
-
-          if not output:
-              sys.exit("All Gemini API attempts failed after retries.")
-
-          with open("next_prompt.md", "w", encoding="utf-8") as out:
-              out.write(output + "\n")
-
-          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
-          if summary_path:
-              with open(summary_path, "a", encoding="utf-8") as s:
-                  s.write("## Next Copilot Task (from Gemini API)\n\n")
-                  s.write(output + "\n")
-          PY
+          {
+            echo "## Next Copilot Task (from Copilot PM)"
+            echo ""
+            cat next_prompt.md
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Update single GitHub Issue with next task
         env:
@@ -140,7 +83,7 @@ jobs:
           GITHUB_RUN_ID: ${{ github.run_id }}
         run: |
           python3 - <<'PY'
-          import json, os, sys, urllib.parse, urllib.request
+          import json, os, urllib.parse, urllib.request
 
           token = os.environ["GH_TOKEN"]
           repo = os.environ["GITHUB_REPOSITORY"]
