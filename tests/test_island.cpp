@@ -3,18 +3,23 @@
 
 #include "core/Material.hpp"
 #include "game/Level.hpp"
+#include "game/Briefing.hpp"
 #include "game/LevelAudit.hpp"
 #include "game/LevelGraph.hpp"
 #include "game/Movement.hpp"
+#include "game/SessionFlow.hpp"
 #include "game/Triggers.hpp"
 #include "test_helpers.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <fstream>
 #include <limits>
+#include <queue>
 #include <set>
 #include <sstream>
+#include <unordered_set>
 #include <string>
 #include <vector>
 
@@ -215,12 +220,15 @@ TEST_CASE("The six POIs each bring a door, a guard sector, a spawn and a checkpo
         INFO(name);
         CHECK(L.hasSpawn(name));
     }
-    // Each sector has an opener for its own door.
+    // Each sector has an opener for its own door. The one exception is the relay compound (sector 1): its
+    // guards are all inside the fence, so the radar crew (sector 4) opens its gate; see "Operation Blackout" below.
     for (int sector = 0; sector < 6; ++sector) {
+        const int opener = sector == 1 ? 4 : sector;
         int openers = 0;
         for (const TriggerVolume& t : L.triggers)
-            openers += t.action == TriggerAction::OpenDoor && t.condition == TriggerCondition::SectorCleared && t.sector == sector &&
+            openers += t.action == TriggerAction::OpenDoor && t.condition == TriggerCondition::SectorCleared && t.sector == opener &&
                        t.param == 10 + 10 * sector;
+        INFO("sector " << sector);
         CHECK(openers == 1);
     }
     // Every door is hazard-striped, and there is a checkpoint near each new POI's entrance.
@@ -733,4 +741,396 @@ TEST_CASE("The reserved POI sites in the island header are filled", "[island][in
     const std::string text = ss.str();
     CHECK(text.find("Reserved sites") == std::string::npos);
     for (const char* poi : kPois) CHECK(text.find(std::string("pois/") + poi + ".lvl") != std::string::npos);
+}
+
+
+// ---------------------------------------------------------------------------
+// Operation Blackout: the island's mission
+//
+// Silence the radar station (sector 4): its crew drops the lockdown on the relay compound gate (door 20). Then clear
+// the compound (sector 1): that fires the island's one `do=complete`, which plays island_outro and returns to the hub.
+// The other four sites are optional, each a yard of guards with a loot cache behind a door.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+namespace fs = std::filesystem;
+
+struct Poi {
+    const char* name;
+    const char* gate;       // the named spawn on the road outside
+    glm::vec2   centre;     // the include's offset
+    int         sector;
+    int         door;
+    int         cacheSize;    // pickups in the room behind the door; 0 = none (the cannery's warehouse is open to a loading bay)
+};
+const Poi kPoiTable[] = {
+    {"docks",         "dock_landing", {380.0f, -300.0f},  0, 10, 2},
+    {"relay tower",   "relay_gate",   {-120.0f, -1050.0f}, 1, 20, 0},
+    {"fuel depot",    "fuel_gate",    {-300.0f, -650.0f}, 2, 30, 2},
+    {"cannery",       "cannery_gate", {200.0f, -900.0f},  3, 40, 0},
+    {"radar station", "radar_gate",   {-250.0f, -1150.0f}, 4, 50, 2},
+    {"old bunker",    "bunker_gate",  {60.0f, -460.0f},   5, 60, 3},
+};
+constexpr float kPoiRadius = 60.0f;   // everything within this of a POI's offset belongs to it
+
+// Whether a player on foot can walk from `from` to `to`. A greedy grid search over the real World queries: 1 m
+// cells, steps up to a vault, a wall in the way of a move counts (the midpoint is tested too). The search stays
+// inside the disc (`centre`, `radius`), so an unreachable target gives up in a bounded number of cells.
+bool canWalk(const World& w, glm::vec3 from, glm::vec3 to, glm::vec2 centre, float radius) {
+    constexpr float kClimb = 1.2f, kDrop = 3.0f;
+    struct Cell { int x, z; float y; };
+    const auto key = [](int x, int z) { return (static_cast<std::int64_t>(x) << 32) ^ static_cast<std::uint32_t>(z); };
+    const auto cellOf = [](float v) { return static_cast<int>(std::lround(v)); };
+    const auto g0 = w.ground({from.x, from.z}, from.y + 0.5f);
+    if (!g0) return false;
+    const int tx = cellOf(to.x), tz = cellOf(to.z);
+    using Item = std::pair<float, Cell>;
+    const auto worse = [](const Item& a, const Item& b) { return a.first > b.first; };
+    std::priority_queue<Item, std::vector<Item>, decltype(worse)> open(worse);
+    std::unordered_set<std::int64_t> seen;
+    const Cell start{cellOf(from.x), cellOf(from.z), g0->height};
+    seen.insert(key(start.x, start.z));
+    open.push({0.0f, start});
+    while (!open.empty()) {
+        const Cell c = open.top().second;
+        open.pop();
+        if (std::abs(c.x - tx) <= 1 && std::abs(c.z - tz) <= 1) return true;
+        for (int dz = -1; dz <= 1; ++dz)
+            for (int dx = -1; dx <= 1; ++dx) {
+                if (!dx && !dz) continue;
+                const int nx = c.x + dx, nz = c.z + dz;
+                const glm::vec2 p{static_cast<float>(nx), static_cast<float>(nz)};
+                if (glm::length(p - centre) > radius || !seen.insert(key(nx, nz)).second) continue;
+                const auto g = w.ground(p, c.y + kClimb);
+                if (!g || g->height < c.y - kDrop || g->height < -1.0f) continue;
+                glm::vec2 q = p, vel{0.0f};
+                if (w.resolveWalls(q, g->height, 0.4f, kClimb, vel) && glm::length(q - p) > 0.05f) continue;
+                const glm::vec2 mid = (glm::vec2(static_cast<float>(c.x), static_cast<float>(c.z)) + p) * 0.5f;
+                glm::vec2 m = mid, v2{0.0f};
+                if (w.resolveWalls(m, std::max(g->height, c.y), 0.4f, kClimb, v2) && glm::length(m - mid) > 0.05f) continue;
+                open.push({std::hypot(static_cast<float>(nx - tx), static_cast<float>(nz - tz)), Cell{nx, nz, g->height}});
+            }
+    }
+    return false;
+}
+
+bool walksWithin(const World& w, glm::vec3 from, glm::vec3 to, const Poi& poi) {
+    return canWalk(w, from, to, poi.centre, 110.0f);
+}
+
+int sectorEnemies(const LevelData& L, int sector, EnemyType type) {
+    return static_cast<int>(std::count_if(L.enemies.begin(), L.enemies.end(),
+                                          [&](const EnemySpawn& e) { return e.sector == sector && e.type == type; }));
+}
+int pickupsNear(const LevelData& L, const Poi& poi) {
+    return static_cast<int>(std::count_if(L.pickups.begin(), L.pickups.end(), [&](const PickupSpawn& k) {
+        return glm::length(glm::vec2(k.pos.x, k.pos.z) - poi.centre) < kPoiRadius;
+    }));
+}
+
+struct Scratch {
+    fs::path path;
+    explicit Scratch(const std::string& name) {
+        path = fs::temp_directory_path() / ("carnage_island_test_" + name);
+        std::error_code ec;
+        fs::remove_all(path, ec);
+    }
+    ~Scratch() {
+        std::error_code ec;
+        fs::remove_all(path, ec);
+    }
+};
+
+// What main.cpp does with trigger events that matter to the mission, so a session can be played headless.
+void pump(GameSession& s) {
+    for (const TriggerEvent& e : s.triggers.update(s.player.position(), [&](int sec) { return s.enemies.aliveInSector(s.combat, sec); })) {
+        if (e.action == TriggerAction::OpenDoor) s.world().setDoorOpen(e.param, true);
+        if (e.action == TriggerAction::Complete) s.markComplete();
+    }
+}
+void killSector(GameSession& s, int sector) {
+    for (const Enemy& e : s.enemies.enemies())
+        if (e.sector == sector) s.combat.targetAt(e.target)->hp = 0.0f;
+}
+
+} // namespace
+
+TEST_CASE("Operation Blackout: one completion objective, on the relay compound, behind the radar crew", "[island][mission]") {
+    const LevelLoad r = loadIsland();
+    REQUIRE(r.clean());                                // no loader warnings: every key valid, no trigger dropped
+    const LevelData& L = r.level;
+
+    std::vector<TriggerVolume> completes;
+    for (const TriggerVolume& t : L.triggers) if (t.action == TriggerAction::Complete) completes.push_back(t);
+    REQUIRE(completes.size() == 1);
+    CHECK(completes[0].condition == TriggerCondition::SectorCleared);
+    CHECK(completes[0].sector == 1);                   // the relay compound's guards
+
+    int lockdown = 0;
+    for (const TriggerVolume& t : L.triggers)
+        lockdown += t.action == TriggerAction::OpenDoor && t.condition == TriggerCondition::SectorCleared && t.sector == 4 && t.param == 20;
+    CHECK(lockdown == 1);                              // the radar crew drops the relay gate
+    int onDoor20 = 0;
+    for (const TriggerVolume& t : L.triggers) onDoor20 += t.action == TriggerAction::OpenDoor && t.param == 20;
+    CHECK(onDoor20 == 1);                              // and nothing else: the compound's own guards are inside, they cannot open it
+
+    // The HUD shows the first unfinished sector in file order, so the mission's own steps come first.
+    TriggerSystem ts;
+    installTriggers(L, ts);
+    CHECK(ts.activeSector() == 4);
+    CHECK(L.world.hasDoor(20));
+}
+
+TEST_CASE("Operation Blackout plays through in fixed steps: radar crew, then the gate, then the compound", "[island][mission]") {
+    LevelLoad r = loadIsland();
+    REQUIRE(r.clean());
+    World& w = r.level.world;
+    Combat combat(w);
+    Enemies enemies;
+    TriggerSystem ts;
+    spawnEnemies(r.level, enemies, combat);
+    installTriggers(r.level, ts);
+    const auto alive = [&](int sec) { return enemies.aliveInSector(combat, sec); };
+    const auto kill = [&](int sector) {
+        for (const Enemy& e : enemies.enemies())
+            if (e.sector == sector) combat.targetAt(e.target)->hp = 0.0f;
+    };
+    const glm::vec3 arrival = r.level.spawnPoint("from_level01_escape").pos;
+
+    std::set<int> opened;
+    int completeAt = -1;
+    for (int tick = 0; tick < 12; ++tick) {            // one trigger update per 1/60 s tick
+        combat.update(kDt);
+        if (tick == 3) kill(4);                        // the radar crew falls
+        if (tick == 8) kill(1);                        // the compound falls
+        for (const TriggerEvent& e : ts.update(arrival, alive)) {
+            if (e.action == TriggerAction::OpenDoor) { opened.insert(e.param); w.setDoorOpen(e.param, true); }
+            if (e.action == TriggerAction::Complete) { CHECK(completeAt < 0); completeAt = tick; }
+        }
+        if (tick < 3) CHECK(opened.empty());           // nothing happens while the radar crew lives
+        if (tick == 3) {
+            CHECK(opened == std::set<int>{20, 50});    // the lockdown gate and the radar hut
+            CHECK(ts.activeSector() == 1);             // the HUD now points at the compound
+        }
+        if (tick < 8) CHECK(completeAt < 0);           // not complete until the compound is clear
+    }
+    CHECK(completeAt == 8);                            // the tick its last guard died, exactly once
+    CHECK(enemies.aliveInSector(combat, 1) == 0);
+
+    // With the gate open the compound is really enterable.
+    const glm::vec3 gate = r.level.spawnPoint("relay_gate").pos;
+    for (const Enemy& e : enemies.enemies())
+        if (e.sector == 1) {
+            INFO("guard at " << combat.targets()[e.target].center.x << ", " << combat.targets()[e.target].center.z);
+            CHECK(walksWithin(w, gate, combat.targets()[e.target].center, kPoiTable[1]));
+        }
+}
+
+TEST_CASE("The mission ends in a skippable briefing, then the hub, and the mission is recorded", "[island][mission][transition]") {
+    const LevelLoad r = loadIsland();
+    REQUIRE(r.clean());
+    const LevelTransition t = completionTransition(r.level);
+    CHECK(t.type == TransitionType::Level);
+    CHECK(t.next == "kodiak_hub");
+    CHECK(t.spawn == "from_kodiak_island");
+    CHECK(t.briefing == "island_outro");
+
+    // The briefing loads without a complaint, has a few beats, and every image it names exists.
+    const BriefingLoad b = loadBriefingFile(briefingPath(kAssets, "island_outro"));
+    REQUIRE(b.opened);
+    for (const rec::Issue& i : b.issues) FAIL_CHECK(i.message);
+    CHECK(b.issues.empty());
+    CHECK(b.data.beats.size() >= 3);
+    CHECK(checkBriefingImages(b.data, kAssets).empty());
+
+    // Played for real, headless, over the shipped assets and a scratch save folder.
+    for (const bool skip : {false, true}) {
+        const std::string label = skip ? "skipped" : "played to the end";
+        INFO(label);
+        Scratch tmp(skip ? "e2e_skip" : "e2e_play");
+        SessionConfig cfg;
+        cfg.assetDir = kAssets;
+        cfg.saveDir = (tmp.path / "saves").string();
+        cfg.firstLevel = "kodiak_island";
+        GameSession s{cfg};
+        REQUIRE(s.start());
+        REQUIRE(s.levelId() == "kodiak_island");
+        REQUIRE_FALSE(s.progress.isComplete("kodiak_island"));
+
+        killSector(s, 4);
+        pump(s);
+        CHECK(s.world().hasDoor(20));
+        CHECK_FALSE(s.levelComplete);
+        killSector(s, 1);
+        pump(s);
+        REQUIRE(s.levelComplete);
+
+        CompletionStep step = CompletionStep::Waiting;
+        for (int tick = 0; tick < 400 && step == CompletionStep::Waiting; ++tick) step = s.updateCompletion(kDt);
+        REQUIRE(step == CompletionStep::Briefing);
+        CHECK(s.progress.isComplete("kodiak_island"));          // recorded before anything can go wrong
+        const auto midSave = readSave(slotPath(1, cfg.saveDir));
+        REQUIRE(midSave.has_value());
+        CHECK(midSave->levelId == "kodiak_island");             // quitting during the briefing loses nothing
+        CHECK(midSave->completedLevels == std::vector<std::string>{"kodiak_island"});
+
+        REQUIRE(s.briefing.active());
+        for (int tick = 0; tick < 3000 && s.briefing.active(); ++tick) {
+            BriefingInput in;
+            in.skip = skip && tick > 10;                          // ESC works at any time
+            if (!s.briefing.update(kDt, in).ended) continue;
+            break;
+        }
+        CHECK(s.finishBriefing() == BriefingEnded::NextLevel);
+        CHECK(s.levelId() == "kodiak_hub");
+        CHECK(s.progress.isComplete("kodiak_island"));
+        const auto d = readSave(slotPath(1, cfg.saveDir));
+        REQUIRE(d.has_value());
+        CHECK(d->levelId == "kodiak_hub");
+        CHECK(d->completedLevels == std::vector<std::string>{"kodiak_island"});
+
+        // A new session reads the progress back and Continue resumes in the hub.
+        GameSession again{cfg};
+        REQUIRE(again.start());
+        CHECK(again.progress.isComplete("kodiak_island"));
+        REQUIRE(again.menuContext(true).canContinue);
+        CHECK(again.handleMenuAction(ui::MenuAction::Continue, true).cursor == CursorAction::Capture);
+        CHECK(again.levelId() == "kodiak_hub");
+    }
+}
+
+TEST_CASE("Every POI has a real garrison and loot, and the island gained no geometry", "[island][mission][population]") {
+    const LevelLoad r = loadIsland();
+    REQUIRE(r.clean());
+    const LevelData& L = r.level;
+    CHECK(L.world.blocks().size() == 592);             // enemies and loot only: the broadphase cost is unchanged
+
+    int garrison = 0;
+    for (const Poi& poi : kPoiTable) {
+        INFO(poi.name);
+        const int melee = sectorEnemies(L, poi.sector, EnemyType::Melee), ranged = sectorEnemies(L, poi.sector, EnemyType::Ranged);
+        CHECK(melee >= 1);                             // a mix, so no site is solved one way
+        CHECK(ranged >= 2);
+        CHECK(melee + ranged >= 5);
+        CHECK(melee + ranged <= 8);
+        garrison += melee + ranged;
+        CHECK(pickupsNear(L, poi) >= 3);               // loot: a barrel or two, a pipe, a bat
+    }
+    CHECK(garrison >= 34);
+    // The objective sites are the biggest fights.
+    CHECK(sectorEnemies(L, 4, EnemyType::Melee) + sectorEnemies(L, 4, EnemyType::Ranged) >= 6);
+    CHECK(sectorEnemies(L, 1, EnemyType::Melee) + sectorEnemies(L, 1, EnemyType::Ranged) >= 7);
+    // The free-roaming patrols between sites are still there (they never gate anything).
+    int patrols = 0;
+    for (const EnemySpawn& e : L.enemies) patrols += e.sector < 0;
+    CHECK(patrols >= 14);
+    // Every enemy stands on the ground it is placed on, not above it.
+    for (const EnemySpawn& e : L.enemies) {
+        const auto g = L.world.ground({e.pos.x, e.pos.z}, e.pos.y + 0.05f);
+        INFO("enemy at " << e.pos.x << ", " << e.pos.y << ", " << e.pos.z);
+        REQUIRE(g.has_value());
+        CHECK(std::abs(g->height - e.pos.y) <= 0.05f);
+    }
+}
+
+TEST_CASE("No guard is sealed away and no checkpoint is behind a door", "[island][mission][walk]") {
+    LevelLoad r = loadIsland();
+    REQUIRE(r.clean());
+    LevelData& L = r.level;
+    L.world.resetDoors();                              // every door closed, as after a load
+
+    // Every sector's guards can be reached from its own gate with every door shut. The relay compound is the
+    // one place whose door the radar crew must open first, so it is checked with that gate open.
+    for (const Poi& poi : kPoiTable) {
+        INFO(poi.name);
+        L.world.setDoorOpen(20, poi.sector == 1);
+        const glm::vec3 gate = L.spawnPoint(poi.gate).pos;
+        for (const EnemySpawn& e : L.enemies) {
+            if (e.sector != poi.sector) continue;
+            INFO("guard at " << e.pos.x << ", " << e.pos.y << ", " << e.pos.z);
+            CHECK(walksWithin(L.world, gate, e.pos, poi));
+        }
+    }
+    L.world.setDoorOpen(20, false);
+
+    // And with the relay gate shut, the compound really is sealed: the lockdown means something.
+    const glm::vec3 relayGate = L.spawnPoint("relay_gate").pos;
+    for (const EnemySpawn& e : L.enemies)
+        if (e.sector == 1) CHECK_FALSE(walksWithin(L.world, relayGate, e.pos, kPoiTable[1]));
+
+    // Every checkpoint can be reached from the arrival beach with every door shut: loading it never strands the player.
+    const glm::vec3 arrival = L.spawnPoint("from_level01_escape").pos;
+    int checkpoints = 0;
+    for (const TriggerVolume& t : L.triggers) {
+        if (t.action != TriggerAction::Checkpoint) continue;
+        ++checkpoints;
+        INFO("checkpoint at " << t.point.x << ", " << t.point.y << ", " << t.point.z);
+        CHECK(canWalk(L.world, arrival, t.point, {0.0f, -550.0f}, 800.0f));
+    }
+    CHECK(checkpoints >= 16);
+}
+
+TEST_CASE("Each loot cache is behind its door and opens with it", "[island][mission][walk]") {
+    LevelLoad r = loadIsland();
+    REQUIRE(r.clean());
+    LevelData& L = r.level;
+    for (const Poi& poi : kPoiTable) {
+        if (poi.cacheSize == 0) continue;
+        INFO(poi.name);
+        const glm::vec3 gate = L.spawnPoint(poi.gate).pos;
+        std::vector<glm::vec3> cache;
+        L.world.resetDoors();
+        for (const PickupSpawn& k : L.pickups)
+            if (glm::length(glm::vec2(k.pos.x, k.pos.z) - poi.centre) < kPoiRadius && !walksWithin(L.world, gate, k.pos, poi)) cache.push_back(k.pos);
+        CHECK(cache.size() == static_cast<std::size_t>(poi.cacheSize));   // exactly the loot the room was built to hold
+        L.world.setDoorOpen(poi.door, true);
+        for (const glm::vec3& p : cache) {
+            INFO("pickup at " << p.x << ", " << p.y << ", " << p.z);
+            CHECK(walksWithin(L.world, gate, p, poi)); // the door really does open it up
+        }
+        L.world.setDoorOpen(poi.door, false);
+    }
+}
+
+TEST_CASE("Checkpoints sit before and after each fight, and the objective can be redone after a load", "[island][mission][checkpoint]") {
+    const LevelLoad r = loadIsland();
+    REQUIRE(r.clean());
+    const LevelData& L = r.level;
+    for (const Poi& poi : kPoiTable) {
+        INFO(poi.name);
+        std::vector<glm::vec3> points;
+        for (const TriggerVolume& t : L.triggers)
+            if (t.action == TriggerAction::Checkpoint && glm::length(glm::vec2(t.point.x, t.point.z) - poi.centre) < kPoiRadius) points.push_back(t.point);
+        // The relay compound is the last fight: one checkpoint before it (outside the lockdown gate), none after.
+        CHECK(points.size() >= (poi.sector == 1 ? 1u : 2u));
+        const glm::vec3 gate = L.spawnPoint(poi.gate).pos;
+        float nearest = 1e9f, farthest = 0.0f;
+        for (const glm::vec3& p : points) {
+            const float d = glm::length(glm::vec2(p.x - gate.x, p.z - gate.z));
+            nearest = std::min(nearest, d);
+            farthest = std::max(farthest, d);
+        }
+        if (poi.sector != 1) CHECK(farthest > nearest + 10.0f);   // a second one well past the first, beyond the guards
+    }
+    // The relay checkpoint is outside its fence (the compound's own 40 m footprint).
+    for (const TriggerVolume& t : L.triggers)
+        if (t.action == TriggerAction::Checkpoint && glm::length(glm::vec2(t.point.x, t.point.z) - kPoiTable[1].centre) < kPoiRadius)
+            CHECK(std::abs(t.point.z - kPoiTable[1].centre.y) > 21.0f);
+
+    // A load rebuilds the level at the checkpoint with every enemy alive, doors shut and the mission unfinished, and
+    // the objective is whole again: same triggers, same sectors, same gate.
+    GameSession s{[] { SessionConfig c; c.assetDir = kAssets; c.saveDir = (fs::temp_directory_path() / "carnage_island_test_reload").string(); c.firstLevel = "kodiak_island"; return c; }()};
+    REQUIRE(s.start());
+    killSector(s, 4);
+    pump(s);
+    REQUIRE(s.world().hasDoor(20));
+    s.world().setDoorOpen(20, true);
+    s.restartLevel();                                  // what loading a save does to the level
+    CHECK(s.enemies.aliveInSector(s.combat, 4) == s.enemies.totalInSector(4));
+    CHECK(s.enemies.aliveInSector(s.combat, 1) == s.enemies.totalInSector(1));
+    CHECK_FALSE(s.levelComplete);
+    CHECK(s.triggers.activeSector() == 4);             // the radar crew is the objective again
+    std::error_code ec;
+    fs::remove_all(fs::temp_directory_path() / "carnage_island_test_reload", ec);
 }

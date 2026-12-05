@@ -38,16 +38,23 @@ light pos=-8,3.6,0 color=8,7,5 radius=18
 light pos=-14,3.6,0 color=9,1.5,1 radius=14
 light pos=24,7,0 color=9,8,6 radius=30
 light pos=-20,12,0 color=3,6,9 radius=22
-# ---- The guards (sector 0): two on the plaza, two inside ----
+# ---- The guards (sector 0): all on the plaza. They must be, because clearing them opens the blast door: a guard
+# inside the room could never be reached. ----
 enemy pos=22,0.3,8 type=melee sector=0
 enemy pos=32,0.3,-14 type=ranged sector=0
-enemy pos=-10,0.3,-4 type=ranged sector=0
-enemy pos=-6,0.3,5 type=melee sector=0
+enemy pos=18,0.3,-10 type=melee sector=0
+enemy pos=36,0.3,16 type=ranged sector=0
+enemy pos=24,0.3,28 type=ranged sector=0
 trigger when=sector_cleared sector=0 do=open_door door=0
 pickup kind=barrel pos=34,0.75,12
 pickup kind=pipe pos=-10,0.36,6 yaw=0.5
+# the rest of the loot cache in the room (behind the blast door)
+pickup kind=barrel pos=-6,0.75,-5
+pickup kind=bat pos=-12,0.36,-1 yaw=1.8
 target pos=38,0.3,-22 patrol=3
 # ---- Arrival, checkpoint and prompt ----
 spawn name=gate pos=51,0.02,0 yaw=90
 trigger when=enter min=39,-1,-6 max=44,4,6 do=checkpoint point=41,0.3,0
+# A second checkpoint just in front of the blast door, reached once the plaza is crossed (outside the door).
+trigger when=enter min=10,-1,-4 max=15,4,4 do=checkpoint point=12,0.3,0
 trigger when=enter min=26,-1,-10 max=38,4,10 do=prompt time=9 text="THE OLD BUNKER: CLEAR THE PLAZA TO OPEN THE BLAST DOOR. A RAMP LEADS UP THE HILL"

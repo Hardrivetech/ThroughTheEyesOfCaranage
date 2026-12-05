@@ -24,7 +24,7 @@
 # Door and sector ids are global, so each include gets its own door_offset / sector_offset and a prefix for its spawns.
 # Format reference: src/game/Level.hpp.
 
-level name=kodiak_island
+level name=kodiak_island next_level=kodiak_hub next_spawn=from_kodiak_island transition_type=level briefing=island_outro
 environment visibility=1100 far=1500 shadow=90 snow=0.7
 
 spawn pos=0,0,60 yaw=0
@@ -506,6 +506,17 @@ light pos=6.5,4.6,-1060 color=8,7,5 radius=30
 block min=6,-1170.5 max=7,-1169.5 top=5.2 base=4.8 color=3.2,2.6,1.6 material=emissive
 light pos=6.5,4.6,-1170 color=8,7,5 radius=30
 
+# ---- OPERATION BLACKOUT: the island's mission ----
+# The Syndicate's comms run through the relay tower, which is locked down. Silence the radar station (its crew is sector 4)
+# and the lockdown drops (door 20, the relay compound gate). Then take the compound (sector 1): that completes the mission,
+# which plays the island_outro briefing and returns to the hub. The other four sites are optional: their guards are sectors
+# with a loot cache behind a door.
+# These two come before the includes on purpose: the HUD objective shows the first unfinished sector in file order.
+# Every other door here opens when ITS OWN yard is cleared, and no guard or checkpoint is ever behind a door that needs
+# them (tests/test_island.cpp walks the island to check). The relay gate is the one exception: the radar crew opens it.
+trigger when=sector_cleared sector=4 do=open_door door=20
+trigger when=sector_cleared sector=1 do=complete
+
 # ---- Points of interest ----
 # DOCKS: the harbour is open water (the ground is cut away east of x = 430). The file's sea faces -Z; turned 270 degrees it faces +X.
 include path=levels/pois/docks.lvl offset=380,0,-300 yaw=270 prefix=dock door_offset=10 sector_offset=0
@@ -564,9 +575,11 @@ block min=-3.8,92 max=3.8,93 top=4.8 base=4.2 color=0.3,2.4,3 mat=portal
 light pos=0,3.5,88 color=2,9,11 radius=14
 trigger when=enter min=-3,-1,85 max=3,4,91.5 do=portal level=kodiak_hub spawn=from_kodiak_island
 trigger when=enter min=-12,-1,40 max=12,4,75 do=checkpoint point=0,0,60
-trigger when=enter min=-12,-1,25 max=12,4,40 do=prompt time=10 text="KODIAK BASIN: FOLLOW THE ROAD NORTH. THE SEA IS FREEZING, SO STAY OFF THE ROCKS"
+trigger when=enter min=-12,-1,25 max=12,4,40 do=prompt time=10 text="OPERATION BLACKOUT: SILENCE THE RADAR STATION, THEN TAKE THE RELAY TOWER. ROAD NORTH"
 trigger when=enter min=-12,-1,-420 max=12,4,-380 do=checkpoint point=0,0,-400
 trigger when=enter min=-12,-1,-740 max=12,4,-700 do=checkpoint point=0,0,-720
+trigger when=enter min=-4,-1,-1085 max=4,4,-1065 do=checkpoint point=0,0.02,-1075
+trigger when=enter min=-20,-1,-1162 max=-8,4,-1138 do=prompt time=9 text="THE RADAR STATION IS WEST ALONG THIS ROAD. IT CONTROLS THE LOCKDOWN ON THE RELAY TOWER"
 trigger when=enter min=-12,-1,-600 max=12,4,-575 do=checkpoint point=0,0,-590
 trigger when=enter min=-12,-1,-530 max=12,4,-500 do=prompt time=9 text="THE FROZEN RAVINE: CROSS BY THE BRIDGE. ANOTHER BRIDGE CARRIES THE EAST SERVICE ROAD"
 trigger when=enter min=-20,-1,-315 max=-6,4,-285 do=prompt time=9 text="A SIDE ROAD LEADS EAST TO THE DOCKS"

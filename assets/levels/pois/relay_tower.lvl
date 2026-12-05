@@ -2,8 +2,10 @@
 #
 # Written in its OWN coordinates (origin = the middle of the compound, the gate faces +Z), so it
 # can be placed anywhere, turned in quarter turns and copied.
-#   * door 0   the compound gate (opens when the guards are cleared)
-#   * sector 0 the compound's guards
+#   * door 0   the compound gate. It is on lockdown: the including level opens it (kodiak_island.lvl drops it when the
+#              radar station falls). It is NOT opened by this sector's own guards: they are all inside the fence, so
+#              that could never happen.
+#   * sector 0 the compound's guards: clearing them is the island's objective (kodiak_island.lvl completes the mission)
 #   * named spawn `gate` (just outside the fence) becomes <prefix>_gate in the parent
 # Format reference: src/game/Level.hpp.
 
@@ -44,13 +46,16 @@ enemy pos=10,0.3,12 type=ranged sector=0
 enemy pos=0,0.3,-12 type=melee sector=0
 enemy pos=-12,0.3,-10 type=ranged sector=0
 enemy pos=13,5,0 type=ranged sector=0
-trigger when=sector_cleared sector=0 do=open_door door=0
+enemy pos=-14,0.3,12 type=melee sector=0
+enemy pos=16,0.3,-15 type=ranged sector=0
 
 pickup kind=barrel pos=-14,0.75,4
 pickup kind=pipe pos=14,0.36,-8 yaw=0.4
+pickup kind=bat pos=-16,0.36,-12 yaw=0.9
 target pos=0,0.3,-15
 
 # 28 m out is beyond the fence and the 0.3 m compound slab, on whatever ground the POI is placed on:
 spawn name=gate pos=0,0,28 yaw=0
-trigger when=enter min=-6,-1,10 max=6,4,17 do=checkpoint point=0,0.3,13
-trigger when=enter min=-5,-1,24 max=5,4,32 do=prompt time=9 text="THE RELAY TOWER: CLEAR THE COMPOUND, THEN CLIMB - WALL-RUN THE RED PANEL"
+# The checkpoint is OUTSIDE the gate, on the spur road: one inside would be behind a door that needs the radar crew dead.
+trigger when=enter min=-5,-1,22.5 max=5,4,27 do=checkpoint point=0,0.02,26
+trigger when=enter min=-5,-1,24 max=5,4,32 do=prompt time=9 text="THE RELAY TOWER: THE GATE IS ON LOCKDOWN. THE RADAR STATION CONTROLS IT"

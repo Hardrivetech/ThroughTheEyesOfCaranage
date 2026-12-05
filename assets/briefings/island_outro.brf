@@ -1,0 +1,9 @@
+# assets/briefings/island_outro.brf
+# Played when Operation Blackout (the Kodiak Island mission) is completed, before the game returns to the hub.
+# PLACEHOLDER TEXT: the narrative owner should rewrite it. It reuses the existing images.
+
+briefing name=island_outro title="OPERATION BLACKOUT // COMPLETE"
+
+beat image=briefings/kodiak_targets.png text="[RELAY TOWER // OFFLINE] The dish is dark. Every outpost on Kodiak just lost its voice at once." sfx=impact hold=4
+beat image=briefings/kodiak_basin.png text="[SYNDICATE COMMS // SILENT] No orders. No reinforcements. Three hundred contractors, and none of them know where the others are." hold=4
+beat image=briefings/carnage_hud.png text="[UNIT-00 // CARNAGE] You pulled the plug without being seen. Next time they will be looking. Back to the staging area." hold=4

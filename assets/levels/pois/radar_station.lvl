@@ -49,11 +49,18 @@ enemy pos=-26,0.3,8 type=melee sector=0
 enemy pos=16,0.3,24 type=ranged sector=0
 enemy pos=18,0.3,-24 type=melee sector=0
 enemy pos=-30,0.3,-12 type=ranged sector=0
+enemy pos=-8,0.6,12 type=ranged sector=0
+enemy pos=-12,0.3,-27 type=melee sector=0
 trigger when=sector_cleared sector=0 do=open_door door=0
 pickup kind=barrel pos=-30,0.75,0
 pickup kind=pipe pos=22,0.36,26 yaw=2
+# the loot cache in the control hut (tile floor, behind the door)
+pickup kind=barrel pos=34,0.75,-4
+pickup kind=bat pos=31,0.36,5 yaw=0.6
 target pos=34,0.3,26
 # ---- Arrival, checkpoint and prompt ----
 spawn name=gate pos=46,0.02,0 yaw=90
 trigger when=enter min=39,-1,-6 max=41,4,6 do=checkpoint point=39.5,0.3,0
-trigger when=enter min=41,-1,-12 max=52,4,12 do=prompt time=9 text="THE RADAR STATION: CLEAR THE GROUNDS TO OPEN THE CONTROL HUT"
+# A second checkpoint on the far side of the grounds, reached once the yard is crossed (never behind the hut door).
+trigger when=enter min=-37,-1,-5 max=-31,4,5 do=checkpoint point=-34,0.3,0
+trigger when=enter min=41,-1,-12 max=52,4,12 do=prompt time=9 text="THE RADAR STATION: CLEAR THE GROUNDS TO DROP THE LOCKDOWN ON THE RELAY TOWER"

@@ -919,7 +919,9 @@ TEST_CASE("kodiak_island loads cleanly and composes its POIs", "[island][include
     int open10 = 0, open20 = 0, portals = 0;
     for (const TriggerVolume& t : L.triggers) {
         open10  += t.action == TriggerAction::OpenDoor && t.param == 10 && t.sector == 0;
-        open20  += t.action == TriggerAction::OpenDoor && t.param == 20 && t.sector == 1;
+        // The relay compound's guards are all inside its fence, so they cannot open their own gate:
+        // the radar crew (sector 4) drops the lockdown instead.
+        open20  += t.action == TriggerAction::OpenDoor && t.param == 20 && t.sector == 4;
         portals += t.action == TriggerAction::Portal;
     }
     CHECK(open10 == 1);
@@ -1062,26 +1064,28 @@ TEST_CASE("Both POIs can be completed: their guards open their doors", "[island]
     TriggerSystem ts;
     spawnEnemies(r.level, enemies, combat);
     installTriggers(r.level, ts);
-    CHECK(enemies.totalInSector(0) == 4);                            // the docks' guards
-    CHECK(enemies.totalInSector(1) == 5);                            // the tower's guards
+    CHECK(enemies.totalInSector(0) == 5);                            // the docks' guards
+    CHECK(enemies.totalInSector(1) == 7);                            // the tower's guards
+    CHECK(enemies.totalInSector(4) == 6);                            // the radar crew
 
     const auto alive = [&](int s) { return enemies.aliveInSector(combat, s); };
     const auto kill = [&](int sector) {
         for (const Enemy& e : enemies.enemies())
             if (e.sector == sector) combat.targetAt(e.target)->hp = 0.0f;
     };
-    kill(1);
-    int opened = -1;
+    // The radar crew opens the radar hut and the relay compound's lockdown gate.
+    kill(4);
+    std::set<int> opened;
     for (const TriggerEvent& e : ts.update({0.0f, 0.0f, 60.0f}, alive))
-        if (e.action == TriggerAction::OpenDoor) opened = e.param;
-    CHECK(opened == 20);                                             // only the tower's door
+        if (e.action == TriggerAction::OpenDoor) opened.insert(e.param);
+    CHECK(opened == std::set<int>{20, 50});
     w.setDoorOpen(20, true);
     CHECK(w.hasDoor(10));
     kill(0);
-    opened = -1;
+    opened.clear();
     for (const TriggerEvent& e : ts.update({0.0f, 0.0f, 60.0f}, alive))
-        if (e.action == TriggerAction::OpenDoor) opened = e.param;
-    CHECK(opened == 10);
+        if (e.action == TriggerAction::OpenDoor) opened.insert(e.param);
+    CHECK(opened == std::set<int>{10});
 }
 
 TEST_CASE("Far-away enemies on the island sleep, and the ones near the player wake", "[island][wake]") {

@@ -47,11 +47,15 @@ enemy pos=-22,0.3,-10 type=ranged sector=0
 enemy pos=8,0.3,12 type=melee sector=0
 enemy pos=30,0.3,-14 type=ranged sector=0
 enemy pos=36,0.3,24 type=ranged sector=0
+enemy pos=-30,0.3,12 type=melee sector=0
 trigger when=sector_cleared sector=0 do=open_door door=0
 pickup kind=barrel pos=-14,0.75,-3
 pickup kind=bat pos=24,0.36,10 yaw=1.1
+pickup kind=pipe pos=-6,0.36,14 yaw=2.2
 target pos=38,0.3,-20 patrol=3
 # ---- Arrival, checkpoint and prompt ----
 spawn name=gate pos=56,0.02,0 yaw=90
 trigger when=enter min=16,-1,-6 max=44,4,6 do=checkpoint point=30,0.3,0
+# A second checkpoint at the back of the warehouse (the loading bay is open, so it is never behind the door).
+trigger when=enter min=-33,-1,-4 max=-28,4,4 do=checkpoint point=-31,0.3,0
 trigger when=enter min=46,-1,-8 max=58,4,8 do=prompt time=9 text="THE CANNERY: CLEAR THE WAREHOUSE TO OPEN THE COLD STORE"

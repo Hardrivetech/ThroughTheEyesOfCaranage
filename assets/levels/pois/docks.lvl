@@ -58,6 +58,7 @@ enemy pos=2,0.8,-14 type=melee sector=0
 enemy pos=-5,0.8,-8 type=ranged sector=0
 enemy pos=8,0.8,-40 type=melee sector=0
 enemy pos=15,0.8,-30 type=ranged sector=0
+enemy pos=15,2.6,-19 type=ranged sector=0
 trigger when=sector_cleared sector=0 do=open_door door=0
 
 # ---- Practice targets and things to throw -----------------------------------------------------
@@ -65,8 +66,13 @@ target pos=20,0.8,-10 patrol=3
 pickup kind=barrel pos=9,1.25,-12
 pickup kind=pipe pos=-16,0.86,-1 yaw=1.2
 pickup kind=bat pos=26,0.86,-20 yaw=2.4
+# the loot cache inside the warehouse (tile floor, behind the roller door)
+pickup kind=barrel pos=-22,1.25,-18
+pickup kind=bat pos=-26,0.86,-10 yaw=0.3
 
 # ---- Where the player comes ashore and the checkpoint -----------------------------------------
 spawn name=landing pos=0,0.8,-85 yaw=180
 trigger when=enter min=-8,-1,-12 max=8,4,-4 do=checkpoint point=0,0.8,-6
+# A second checkpoint on the far side of the yard, reached once the guards are dealt with.
+trigger when=enter min=24,-1,-33 max=29,4,-27 do=checkpoint point=26.5,0.8,-30
 trigger when=enter min=-8,-1,-6 max=8,4,2 do=prompt time=9 text="THE DOCKS: CLEAR THE GUARDS TO OPEN THE WAREHOUSE DOOR"
