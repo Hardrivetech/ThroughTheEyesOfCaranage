@@ -25,7 +25,11 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           python3 - <<'PY'
-          import json, os, random, subprocess, sys, time, urllib.error, urllib.request
+          import datetime, json, os, random, subprocess, sys, time, urllib.error, urllib.request
+
+          def log(msg: str) -> None:
+              ts = datetime.datetime.now(datetime.timezone.utc).strftime("%H:%M:%S")
+              print(f"[{ts}] {msg}", flush=True)
 
           api_key = os.environ.get("GEMINI_API_KEY", "").strip()
           if not api_key:
@@ -64,12 +68,16 @@ jobs:
           payload = json.dumps({
               "system_instruction": {"parts": [{"text": system_instruction}]},
               "contents": [{"parts": [{"text": prompt_text}]}],
+              "generationConfig": {
+                  "maxOutputTokens": 1200,
+                  "temperature": 0.4,
+              },
           }).encode("utf-8")
 
           models = [
-              "gemini-4-hydrogen",
               "gemini-3.8-flash",
               "gemini-3.5-flash-lite",
+              "gemini-4-hydrogen",
           ]
           output = None
 
@@ -78,7 +86,8 @@ jobs:
                   "https://generativelanguage.googleapis.com/v1beta/models/"
                   f"{model}:generateContent"
               )
-              for attempt in range(3):
+              for attempt in range(2):
+                  log(f"Requesting model={model} (attempt {attempt + 1}/2)...")
                   req = urllib.request.Request(
                       url,
                       data=payload,
@@ -89,29 +98,22 @@ jobs:
                       method="POST",
                   )
                   try:
-                      with urllib.request.urlopen(req, timeout=120) as resp:
+                      with urllib.request.urlopen(req, timeout=35) as resp:
                           data = json.loads(resp.read().decode("utf-8"))
                       output = data["candidates"][0]["content"]["parts"][0]["text"].strip()
-                      print(f"Succeeded with model: {model}")
+                      log(f"Succeeded with model={model}")
                       break
                   except urllib.error.HTTPError as e:
                       err_body = e.read().decode("utf-8", errors="replace")
-                      print(
-                          f"[{model}] Attempt {attempt + 1} failed: HTTP {e.code} - {err_body}",
-                          file=sys.stderr,
-                      )
-                      if e.code in (429, 500, 502, 503, 504) and attempt < 2:
-                          sleep_s = (2 ** attempt) + random.uniform(0.5, 1.5)
-                          time.sleep(sleep_s)
+                      log(f"[{model}] HTTP {e.code}: {err_body}")
+                      if e.code in (429, 500, 502, 503, 504) and attempt < 1:
+                          time.sleep(1.5 + random.uniform(0.2, 0.8))
                           continue
                       break
                   except (TimeoutError, urllib.error.URLError, OSError) as e:
-                      print(
-                          f"[{model}] Timeout/network error on attempt {attempt + 1}: {e}",
-                          file=sys.stderr,
-                      )
-                      if attempt < 2:
-                          time.sleep((2 ** attempt) + random.uniform(0.5, 1.5))
+                      log(f"[{model}] Timeout/network error: {e}")
+                      if attempt < 1:
+                          time.sleep(1.5 + random.uniform(0.2, 0.8))
                           continue
                       break
               if output:
