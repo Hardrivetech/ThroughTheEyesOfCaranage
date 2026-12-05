@@ -42,7 +42,7 @@
 src/
 ├── core/         # Fixed-timestep loop, renderer, input, spatial audio, memory, logging
 ├── dev/          # Header-only command console, DevState and dev UI overlays
-├── game/         # Movement, camera feel, weapons, combat, enemy AI, interaction, triggers, world, level loader
+├── game/         # Movement, camera feel, weapons, combat, enemy AI, vehicles, interaction, triggers, world, level loader, session flow (levels, saves, menus, briefings; no GL)
 ├── gfx/          # Meshes, shaders, humanoid model, particle system and decals
 └── ui/           # Menus and text rendering
 sdk/              # MIT-licensed modding headers, sample configs, and level/briefing templates

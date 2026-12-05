@@ -12,6 +12,11 @@ bool init();
 void shutdown();
 void write(Level level, std::string_view message);
 
+// Every message is also passed to the observer, if one is set (nullptr clears it). For tests that
+// check what was reported; the game does not set one.
+using Observer = void (*)(Level level, std::string_view message);
+void setObserver(Observer observer);
+
 template <class... Args>
 void debug(std::format_string<Args...> fmt, Args&&... args) {
 #ifndef NDEBUG

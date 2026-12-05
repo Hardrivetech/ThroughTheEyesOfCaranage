@@ -12,7 +12,7 @@
 
 **Where we are.** A pre-alpha vertical slice (v0.1.0). The engine, combat, level pipeline, menus and saves are built and automatically tested. A player can go: main menu -> Level 01 (escape gauntlet) -> briefing -> Kodiak Island hub -> mission gates, and can save, continue and pause. The open-world Kodiak Island is now a real landscape (about 1 km by 1.4 km: natural coast, freezing sea, a ravine with two bridges, roads, six points of interest), and **you can drive on it**: a snowcat and a Syndicate jeep, in first person, with roadkill.
 
-**The one thing that matters most: nobody has played it.** Everything is verified by 457 automated tests and by rendering still frames on a real GPU. No person has run the game with a keyboard, mouse and speakers. Feel, balance, audio and the real flow through the menus are untested by a human, and **vehicle handling is the most feel-dependent thing we have added**: the numbers were set by reasoning and unit tests, not by driving. The next real milestone is a **playtest**, and several decisions below depend on it.
+**The one thing that matters most: nobody has played it.** Everything is verified by 494 automated tests and by rendering still frames on a real GPU. No person has run the game with a keyboard, mouse and speakers. Feel, balance, audio and the real flow through the menus are untested by a human, and **vehicle handling is the most feel-dependent thing we have added**: the numbers were set by reasoning and unit tests, not by driving. The next real milestone is a **playtest**, and several decisions below depend on it.
 
 **This reporting period** (since the last status, two work packages, both done):
 
@@ -25,7 +25,7 @@
 
 | Area | Status |
 |---|---|
-| Automated tests | **457, all passing** |
+| Automated tests | **494, all passing** |
 | Compiler warnings | **0** |
 | Build | Clean on Linux; Windows cross-build exists (added by another contributor) but was not run on Windows |
 | Content | Thin: one real mission, a hub, a practice range, a built-out island with no mission on it yet |
@@ -82,7 +82,7 @@
 | Vehicles feel wrong (too twitchy, too floaty, camera too shaky, jeep too slow on snow) | High / Medium | All handling numbers are in one table at the top of `Vehicle.cpp`; tune after a playtest. Driving was exercised only in simulation and still frames |
 | Thin content: one real mission behind three hub gates | High / Medium | Prioritise a second mission (decision 3) |
 | Windows build never run on Windows | Medium / Medium | Have someone run the Windows playtest build |
-| `main.cpp` keeps growing (1461 lines) and holds the whole game loop | Medium / Low now, rising | Schedule a refactor before adding large features (vehicle logic itself lives in `Vehicle.cpp`, not `main.cpp`) |
+| `main.cpp` still holds the whole game loop (1290 lines) | Low | Level switching, saves, menu actions and briefings now live in `SessionFlow` and are unit-tested; the loop itself (input, audio, rendering) remains |
 | Dark, noisy interiors (hub command post, Level 01) | Medium / Low | Art pass; Level 01 still uses the older materials |
 
 ---
@@ -106,7 +106,7 @@
 2. **Tune balance** from that playtest (enemy damage and speed, throw damage, weapon feel). This is the first time the numbers can change.
 3. **Content:** give the island a mission objective and enemies and loot at its six points of interest, add enemy variety and a boss (depends on decision 3).
 4. **Hub and art pass:** brighten the dark interiors, refine layout and lighting, finalise briefing text and images.
-5. **Split up `main.cpp`** so level switching, saves and menu actions are easier to test.
+5. ~~Split up `main.cpp`~~ Done for the session flow (`SessionFlow`). What remains in `main.cpp` is the per-tick simulation, the render pass and the console commands.
 6. **CI** so builds and tests run automatically on Linux and Windows.
 
 ---
@@ -119,12 +119,12 @@
 ## Health Check (verified 2026-12-05)
 | Item | Result |
 |---|---|
-| Unit tests | **457 test cases, all passing** via `ctest` (Release build; Debug and Release also passed on a fresh checkout of `74886bd`) |
+| Unit tests | **494 test cases, all passing** via `ctest` |
 | Compiler warnings | **0** in project code (game and tests, GCC on Linux) |
 | Working tree | Clean. `saves/` (player saves) and `build-*/` are git-ignored |
 | Game launched or played | **Not played.** Offscreen frames of the world, the combat HUD, both menus and the driver's view (cockpit, gauges, speed lines, head turned, the enter prompt) were rendered through the real renderer on the GPU (RX 6700 XT, Mesa, GL 4.6): shaders compile with no GL errors and the images were inspected. Input, audio, feel, and the live game loop (the save, Continue and pause-menu actions, boarding and leaving a vehicle, the hit-stop on roadkill, all in `main.cpp`) are unverified; only their logic is unit-tested |
 | Linux binary | `build/Carnage` in the repo folder predates the latest work; rebuild before playing. |
-| Code size | About 15.3k lines in `src/` and 12.0k in `tests/`. Largest: `main.cpp` 1461, `Renderer.cpp` 856, `Vehicle.cpp` 674 |
+| Code size | About 15.3k lines in `src/` and 12.0k in `tests/`. Largest: `main.cpp` 1290, `Renderer.cpp` 856, `Vehicle.cpp` 674 |
 | Open TODO/FIXME markers | None |
 
 ## Completed Features
@@ -147,8 +147,9 @@
 - **Saves** (`src/game/SaveSystem`): one `save` record at `saves/slot<N>.sav` (slots 1-9): level, last checkpoint, health and armor, weapons and ammo, off hand, completed missions. Written on a checkpoint, a portal, a level transition and a level completion, and by the pause menu or `save [slot]`; read by Continue or `load [slot]`. It never stores entity state, so a load rebuilds the level at the checkpoint. Missing, empty, oversized, binary or mangled files are rejected with a `[WRN]` (a fuzz test checks every truncation and byte change); out-of-range values are clamped and unknown weapons dropped. Completed missions persist across New Game and unlock Select Level / Hub.
 - **Combat HUD** (`src/game/HudState` rules, `Hud.cpp` drawing): momentum gauge (full at twice sprint speed; the overdrive tier starts where the speed lines do), `[E] SEIZE` prompt, human-shield integrity bar with the throw prompt, fading directional damage arcs, and below 25 HP a heartbeat vignette and pulsing crosshair brackets. Crimson / amber / steel palette.
 - **Menus:** main (New Game, Continue with the saved level shown, Select Level / Hub, Settings, Quit) and pause (Resume, Load Last Checkpoint, Save Checkpoint, Restart Level, Settings, Quit to Main Menu). Mouse and keyboard (`Up`/`Down`/`W`/`S` + `Enter`/`Space`, `Esc` resumes); unavailable rows are dimmed and cannot be chosen.
+- **Session flow** (`src/game/SessionFlow.hpp/.cpp`, no window, GPU, input or audio): one `GameSession` owns the loaded level, the systems that run in it, the checkpoint, loadout, progress and briefing, and decides everything about moving between levels: main- and pause-menu actions (a row that is not available does nothing even if asked), autosaves (checkpoint, portal, level completion, briefing end), Continue and Load Last Checkpoint, `next_level` / `next_spawn` / briefing transitions and mission gates. A level switch or save load is all-or-nothing, and anything that cannot continue falls back to the main menu on a freshly reset first level. Anything that moves the player (a load, death, teleport, the sea hazard) leaves a vehicle first. `main.cpp` drives it and does only the presentation (upload the world, reset the camera and effects) from a small event bitmask.
 - **Dev tools:** backtick console (`vehicle`, `god`, `infammo`, `noclip`, `freeze`, `stats`, `spawn`, `kill_all`, `tp`, `open_door`/`close_door`, `level`, `briefing`, `save`/`load [slot]`, `progress`, `timescale`, `win`, and others), F3 dev menu, F4 profiler.
-- **Tests:** 457 cases across movement, combat and weapons, levels, prompts, briefings, the hub, broadphase, sleep/wake, includes, materials and textures, post effects, the floor audit and depth, saves, the HUD state and the menus, the island (audits, coast, bridges, hazards, broadphase cost) and vehicles. Each work package's tests were mutation-checked (deliberate bugs injected to confirm the suite catches them).
+- **Tests:** 494 cases across movement, combat and weapons, levels, prompts, briefings, the hub, broadphase, sleep/wake, includes, materials and textures, post effects, the floor audit and depth, saves, the HUD state and the menus, the island (audits, coast, bridges, hazards, broadphase cost) and vehicles. Each work package's tests were mutation-checked (deliberate bugs injected to confirm the suite catches them).
 
 ## Work Done in This Roadmap
 | Commit | What |
@@ -181,7 +182,7 @@
 2. **Unverified in the live game.** The tutorial HUD, briefing backdrop and text layout, audio, portals, level switching, and the save / Continue / pause-menu wiring in `main.cpp` compile and their logic is unit-tested, but none of it has been seen or heard in a running game.
 3. **Hub and range are first passes.** Layout, dimensions, lighting and pacing were authored from the level format alone.
 4. **Briefing text and heading are placeholders.** The four-beat briefing and its images are committed; the title is a stand-in.
-5. **`main.cpp` is large** (1461 lines) and holds the whole game loop, level switching, save handling and console commands.
+5. **`main.cpp` is still large** (1290 lines: the per-tick simulation, the render pass and the console commands). Session flow was extracted to `src/game/SessionFlow`.
 6. **Build needs the network.** CMake fetches dependencies through FetchContent, and GLAD generation needs Python with jinja2.
 7. **Saves are checkpoint-only.** Loading rebuilds the level, so enemies, doors and cleared sectors start fresh (by design). Hub gates are not visually locked or marked cleared; only Select Level / Hub is gated. One autosave slot; slots 2-9 are console-only. The weapon list is stored but every weapon is always available (no unlock mechanic exists).
 8. **The throw key is the grab key (`E`), not the left mouse button.** Left mouse still fires the weapon while holding a shield. The shield HUD shows the real bound key; its "READY / GRIP" pip is cosmetic (the throw has no charge).
@@ -190,6 +191,7 @@
 11. **Interiors are dark and noisy** (hub command post, Level 01), and Level 01 still uses the older materials. Grating is opaque (holes are drawn dark, not see-through, and solid for collision).
 12. **Vehicles: handling is untuned and unfelt.** Every number is in the `kSnowcat` / `kJeep` tables in `Vehicle.cpp`. Parked vehicles are not solid to the player or enemies; there is no engine or tyre sound; vehicles do not collide with each other; a driver takes no damage from crashes (only from enemies, scaled by armour); boost on the jeep is the weaker of the two; the only vehicle light is a headlight added while one is driven.
 13. **The island has no mission, no objective trigger and few enemies at the new POIs.** They are built spaces, not content. The island file was generated by a one-off script that is not in the repo; the `.lvl` files are now the source of truth.
+14. **Behaviour changed by the session extraction** (decide if you disagree): a mission gate to a level that cannot be loaded now returns to the main menu (before: stayed in the level with "PORTAL OFFLINE"); a level file that opens but has no geometry is refused like a missing one; Continue / Load Last Checkpoint with a save that exists but is unusable (corrupt, or naming a level that is gone) now returns to the main menu on a fresh first level; New Game from the main menu explicitly resets to a fresh first level (progress kept). Load Last Checkpoint with **no save at all** still reloads this run's own checkpoint rather than dumping to the main menu, so pausing before the first autosave does not throw the run away.
 
 ## Not Yet Started or Missing
 - More mission levels. Only Level 01 is a real mission; the hub's gates lead to it, the practice range and the open island (six POIs blocked out, no mission objective yet).
@@ -200,4 +202,4 @@
 - CI. Local build and release scripts exist (`scripts/build.sh` for Linux and a MinGW-w64 Windows build, `scripts/release.sh` to package and publish), but nothing runs automatically.
 
 ---
-*Status was derived from the git history, the source, and test runs (457 test cases, plus offscreen GPU renders). It was not derived from a gameplay session.*
+*Status was derived from the git history, the source, and test runs (494 test cases, plus offscreen GPU renders). It was not derived from a gameplay session.*

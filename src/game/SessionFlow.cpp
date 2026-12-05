@@ -1,0 +1,349 @@
+#include "game/SessionFlow.hpp"
+
+#include "core/Log.hpp"
+
+#include <format>
+#include <utility>
+
+namespace carnage {
+
+namespace {
+
+// A level that opened but has no geometry (an empty or garbage file) would drop the player into the
+// void, so it counts as unreadable.
+bool usable(const LevelLoad& l, const std::string& path) {
+    if (!l.opened) return false;
+    if (l.level.world.blocks().empty()) {
+        log::error("level '{}' has no geometry; refusing to load it", path);
+        return false;
+    }
+    return true;
+}
+
+} // namespace
+
+GameSession::GameSession(SessionConfig cfg)
+    : cfg_(std::move(cfg)),
+      player(loaded_.level.world),
+      combat(loaded_.level.world),
+      levelId_(cfg_.firstLevel) {}
+
+bool GameSession::start() {
+    const std::string path = levelPath(cfg_.assetDir, cfg_.firstLevel);
+    LevelLoad first = loadLevelFile(path);
+    for (const LevelIssue& i : first.issues) log::warn("{}", rec::describe(i, path));
+    if (!usable(first, path)) return false;
+    loaded_  = std::move(first);
+    levelId_ = cfg_.firstLevel;
+    arrival_ = loaded_.level.spawnPoint();
+
+    progress.set({});
+    if (const std::string p = slotPath(cfg_.autosaveSlot, cfg_.saveDir); saveExists(p))
+        if (const auto d = readSave(p)) progress.set(d->completedLevels);
+
+    rebuild();
+    raise(kWorldReplaced | kRestarted);
+    return true;
+}
+
+// Everything that belongs to a fresh run of the loaded level. The presentation layer resets its own
+// state (camera, effects) when it sees kRestarted.
+void GameSession::rebuild() {
+    const LevelData& lv = loaded_.level;
+    world().resetDoors();
+    installTriggers(lv, triggers);   // also re-arms every trigger
+    prompts.clear();
+    health.reset();
+    checkpoint.arrive(arrival_);
+    deathHandled = levelComplete = false;
+    completeTimer = 0.0f;
+    combat.clear();
+    spawnTargets(lv, combat);
+    enemies.clear();
+    spawnEnemies(lv, enemies, combat);
+    interact = Interact{};
+    spawnPickups(lv, interact);
+    vehicles.reset(lv.vehicles);     // everything parked, the player on foot
+    player.respawn(arrival_.pos);
+    weapons = {makeFists(), makePistol(), makeSmg(), makeShotgun(), makeRocketLauncher()};
+    current = 0;
+    weapons[current]->equip();
+    offhand.reset();
+}
+
+void GameSession::restartLevel() {
+    rebuild();
+    raise(kRestarted);
+}
+
+bool GameSession::switchLevel(const std::string& id, const std::string& spawnName) {
+    const std::string path = levelPath(cfg_.assetDir, id);
+    LevelLoad next = loadLevelFile(path);
+    for (const LevelIssue& i : next.issues) log::warn("{}", rec::describe(i, path));
+    if (!usable(next, path)) return false;
+
+    loaded_  = std::move(next);   // assigned in place: the systems' references to the world stay valid
+    levelId_ = id;
+    if (!spawnName.empty() && !loaded_.level.hasSpawn(spawnName))
+        log::warn("level '{}' has no spawn '{}'; using its default spawn", id, spawnName);
+    arrival_ = loaded_.level.spawnPoint(spawnName);
+    rebuild();
+    raise(kWorldReplaced | kRestarted);
+    return true;
+}
+
+void GameSession::resetToFirstLevel() {
+    if (levelId_ != cfg_.firstLevel && switchLevel(cfg_.firstLevel)) return;
+    arrival_ = loaded_.level.spawnPoint();
+    restartLevel();
+}
+
+void GameSession::fallBackToMenu() { resetToFirstLevel(); }
+
+float GameSession::leaveVehicle(bool sendVehicleHome) {
+    float yaw = 0.0f;
+    if (const Vehicle* v = vehicles.driven()) yaw = v->yaw();
+    vehicles.forceExit(sendVehicleHome);
+    return yaw;
+}
+
+float GameSession::teleport(const glm::vec3& feet, bool sendVehicleHome) {
+    const float yaw = leaveVehicle(sendVehicleHome);
+    player.respawn(feet);
+    return yaw;
+}
+
+float GameSession::returnToCheckpoint(bool sendVehicleHome) {
+    return teleport(checkpoint.current().pos, sendVehicleHome);
+}
+
+void GameSession::reloadCheckpoint() {
+    leaveVehicle(false);
+    health.reset();
+    player.respawn(checkpoint.current().pos);
+    raise(kCheckpointReloaded);
+}
+
+// ---- saves -----------------------------------------------------------------------------------
+
+bool GameSession::writeSlot(int slot) {
+    menuInfoStale_ = true;
+    const std::string path = slotPath(slot, cfg_.saveDir);
+    if (path.empty()) return false;
+    return writeSave(path, captureSave(levelId_, checkpoint.current(), health, weapons, current, offhand.get(), progress));
+}
+
+std::string GameSession::loadSlot(int slot) {
+    const std::string path = slotPath(slot, cfg_.saveDir);
+    if (path.empty()) return std::format("slot must be 1-{}", kSaveSlots);
+    if (!saveExists(path)) return std::format("no save in slot {}", slot);
+    const auto d = readSave(path);
+    if (!d) return std::format("slot {} is damaged (see the log)", slot);
+    // Nothing has changed yet. switchLevel is all-or-nothing, so a save naming a level that is gone
+    // is refused here with the running game intact.
+    if (!switchLevel(d->levelId)) return std::format("cannot load level '{}' from slot {}", d->levelId, slot);
+
+    for (const std::string& id : d->completedLevels) progress.complete(id);
+    menuInfoStale_ = true;
+    const SpawnPoint sp = saveSpawn(*d);
+    checkpoint.reached(sp.pos, sp.yaw);
+    player.respawn(sp.pos);
+    applyLoadout(*d, health, weapons, current, offhand);
+    return {};
+}
+
+bool GameSession::reachCheckpoint(const glm::vec3& point, float yaw) {
+    checkpoint.reached(point, yaw);
+    return writeSlot(cfg_.autosaveSlot);
+}
+
+const ui::MenuContext& GameSession::menuContext(bool fresh) {
+    if (!fresh && !menuInfoStale_) return menuInfo_;
+    menuInfoStale_ = false;
+    menuInfo_ = {};
+    if (const std::string p = slotPath(cfg_.autosaveSlot, cfg_.saveDir); saveExists(p))
+        if (const auto d = readSave(p)) {
+            menuInfo_.canContinue = true;
+            menuInfo_.continueDetail = describeSave(*d);
+        }
+    menuInfo_.canSelectLevel = progress.hubUnlocked();
+    return menuInfo_;
+}
+
+// ---- menu actions ------------------------------------------------------------------------------
+
+MenuOutcome GameSession::handleMenuAction(ui::MenuAction action, bool fromMainMenu) {
+    using ui::MenuAction;
+    MenuOutcome out;
+    switch (action) {
+        case MenuAction::None:
+            break;
+
+        case MenuAction::Play:
+            // From the main menu this is New Game: a fresh first level (progress is kept). From the
+            // pause menu it is Resume.
+            if (fromMainMenu) resetToFirstLevel();
+            out.cursor = CursorAction::Capture;
+            break;
+
+        case MenuAction::Pause:
+            out.cursor = CursorAction::Release;
+            break;
+
+        case MenuAction::Quit:
+            out.quit = true;
+            break;
+
+        case MenuAction::MainMenu:
+            out.cursor = CursorAction::Release;
+            resetToFirstLevel();
+            break;
+
+        case MenuAction::Continue:
+            if (!menuContext(true).canContinue) {   // nothing usable to continue: the row is dimmed, so this is a no-op
+                out.showMainMenu = true;
+                out.cursor = CursorAction::Release;
+                break;
+            }
+            if (const std::string err = loadSlot(cfg_.autosaveSlot); err.empty()) {
+                out.cursor = CursorAction::Capture;
+            } else {
+                log::warn("Continue failed: {}", err);
+                fallBackToMenu();
+                out.showMainMenu = true;
+                out.cursor = CursorAction::Release;
+            }
+            break;
+
+        case MenuAction::SelectLevel:
+            if (!progress.hubUnlocked()) {          // locked until the first mission is done
+                out.showMainMenu = true;
+                out.cursor = CursorAction::Release;
+                break;
+            }
+            if (switchLevel(std::string(kHubLevelId))) {
+                out.cursor = CursorAction::Capture;
+            } else {
+                log::warn("Select Level failed: cannot load '{}'", kHubLevelId);
+                fallBackToMenu();
+                out.showMainMenu = true;
+                out.cursor = CursorAction::Release;
+            }
+            break;
+
+        case MenuAction::LoadCheckpoint: {
+            // The saved checkpoint. With no save at all, this run's own checkpoint (the arrival point
+            // or the last one reached) is what "last checkpoint" means. A save that exists but cannot
+            // be used sends the game back to the main menu.
+            if (!saveExists(slotPath(cfg_.autosaveSlot, cfg_.saveDir))) {
+                log::info("No save yet; reloading this run's checkpoint");
+                reloadCheckpoint();
+                out.cursor = CursorAction::Capture;
+                break;
+            }
+            if (const std::string err = loadSlot(cfg_.autosaveSlot); err.empty()) {
+                out.cursor = CursorAction::Capture;
+            } else {
+                log::warn("Load Last Checkpoint failed: {}", err);
+                fallBackToMenu();
+                out.showMainMenu = true;
+                out.cursor = CursorAction::Release;
+            }
+            break;
+        }
+
+        case MenuAction::SaveCheckpoint:
+            out.notice = writeSlot(cfg_.autosaveSlot) ? "CHECKPOINT SAVED" : "COULD NOT SAVE (SEE THE LOG)";
+            break;
+
+        case MenuAction::RestartLevel:
+            restartLevel();
+            out.cursor = CursorAction::Capture;
+            break;
+    }
+    return out;
+}
+
+// ---- portals, completion, briefings ----------------------------------------------------------------
+
+PortalResult GameSession::travel(const std::string& target, const std::string& spawn) {
+    if (switchLevel(target, spawn)) {
+        (void)writeSlot(cfg_.autosaveSlot);   // entering a level is a save point
+        return PortalResult::Traveled;
+    }
+    log::error("portal to '{}' failed; the level could not be loaded. Returning to the menu", target);
+    fallBackToMenu();
+    return PortalResult::MainMenu;
+}
+
+void GameSession::markComplete() {
+    if (!levelComplete) completeTimer = 0.0f;
+    levelComplete = true;
+}
+
+CompletionStep GameSession::updateCompletion(float dt) {
+    if (!levelComplete) return CompletionStep::Waiting;
+    completeTimer += dt;
+    if (completeTimer < kCompleteFadeEnd) return CompletionStep::Waiting;
+
+    const LevelTransition next = completionTransition(level());
+    // Record the mission as finished before anything else can go wrong. Until the next level is
+    // entered (below, or after its briefing) the save still points at this level's last checkpoint,
+    // so quitting during a briefing loses nothing.
+    progress.complete(levelId_);
+    (void)writeSlot(cfg_.autosaveSlot);
+
+    if (!next.briefing.empty()) {
+        afterBriefing_ = next;
+        briefingResume_ = false;
+        if (startBriefing(next.briefing)) return CompletionStep::Briefing;
+        log::warn("briefing '{}' could not be played; continuing without it", next.briefing);
+    }
+    if (next.type == TransitionType::Level) {
+        if (switchLevel(next.next, next.spawn)) {
+            (void)writeSlot(cfg_.autosaveSlot);
+            return CompletionStep::NextLevel;
+        }
+        log::error("cannot load next level '{}'; returning to the menu", next.next);
+    }
+    fallBackToMenu();
+    return CompletionStep::MainMenu;
+}
+
+bool GameSession::startBriefing(const std::string& id) {
+    const std::string path = briefingPath(cfg_.assetDir, id);
+    BriefingLoad b = loadBriefingFile(path);
+    for (const rec::Issue& i : b.issues) log::warn("{}:{}: {}", path, i.line, i.message);
+    if (!b.opened || b.data.beats.empty()) return false;
+    for (const rec::Issue& i : checkBriefingImages(b.data, cfg_.assetDir))
+        log::warn("{}:{}: {}", path, i.line, i.message);
+    briefing.start(std::move(b.data));
+    return true;
+}
+
+bool GameSession::previewBriefing(const std::string& id) {
+    afterBriefing_ = {};
+    briefingResume_ = true;
+    if (startBriefing(id)) return true;
+    briefingResume_ = false;
+    return false;
+}
+
+BriefingEnded GameSession::finishBriefing() {
+    briefing.reset();
+    if (briefingResume_) {
+        briefingResume_ = false;
+        return BriefingEnded::Resumed;
+    }
+    if (afterBriefing_.type == TransitionType::Level) {
+        if (switchLevel(afterBriefing_.next, afterBriefing_.spawn)) {
+            (void)writeSlot(cfg_.autosaveSlot);
+            return BriefingEnded::NextLevel;
+        }
+        log::error("cannot load next level '{}'; returning to the menu", afterBriefing_.next);
+    }
+    fallBackToMenu();
+    return BriefingEnded::MainMenu;
+}
+
+} // namespace carnage

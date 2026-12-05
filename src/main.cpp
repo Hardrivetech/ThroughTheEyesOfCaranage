@@ -24,6 +24,7 @@
 #include "game/Movement.hpp"
 #include "game/PlayerHealth.hpp"
 #include "game/SaveSystem.hpp"
+#include "game/SessionFlow.hpp"
 #include "game/Triggers.hpp"
 #include "game/Vehicle.hpp"
 #include "game/Trauma.hpp"
@@ -93,18 +94,39 @@ int main() {
     SubsystemManager subsystems{kSubsystems};
     if (!subsystems.initAll()) return EXIT_FAILURE;
 
-    const std::string firstPath = levelPath(CARNAGE_ASSET_DIR, kFirstLevel);
-    LevelLoad loaded = loadLevelFile(firstPath);
-    for (const LevelIssue& i : loaded.issues) log::warn("{}", rec::describe(i, firstPath));
-    if (!loaded.opened) return EXIT_FAILURE;
+    // The session: which level is loaded, the systems that run in it, saves, progress, briefings and
+    // every decision about moving between levels (src/game/SessionFlow). main.cpp keeps the window,
+    // input, rendering and audio, and reacts to what the session reports (applySession below).
+    GameSession session{SessionConfig{CARNAGE_ASSET_DIR}};
+    if (!session.start()) return EXIT_FAILURE;
     // Check the whole level network once (portals, next_level, briefings, spawn names) so a
     // broken link is reported at startup rather than when a player walks into a gate.
     for (const std::string& p : checkLevelGraph(CARNAGE_ASSET_DIR, kFirstLevel).problems)
         log::warn("level network: {}", p);
-    // `loaded` is reassigned in place on a level switch, so these references stay valid.
-    const LevelData& level = loaded.level;
-    World& world = loaded.level.world;  // mutable: doors open at runtime
-    if (!renderer::uploadWorld(world)) return EXIT_FAILURE;
+
+    // The session's parts under their short names. The world is assigned in place on a level switch, so
+    // these references stay valid for the whole run.
+    const LevelData&          level = session.level();
+    World&                    world = session.world();
+    Vehicles&                 vehicles = session.vehicles;   // drivable vehicles of the level, and who is in one
+    MovementController&       player = session.player;
+    Combat&                   combat = session.combat;
+    Enemies&                  enemies = session.enemies;
+    Interact&                 interact = session.interact;
+    TriggerSystem&            triggers = session.triggers;
+    PromptSystem&             prompts = session.prompts;     // tutorial hints shown by `prompt` triggers
+    PlayerHealth&             health = session.health;
+    WeaponSet&                weapons = session.weapons;
+    std::size_t&              current = session.current;
+    std::unique_ptr<Weapon>&  offhand = session.offhand;     // optional left-hand weapon (dual wield)
+    Progress&                 progress = session.progress;
+    CheckpointTracker&        checkpoint = session.checkpoint;
+    BriefingPlayer&           briefing = session.briefing;   // lore screen between levels; the sim is frozen while active
+    bool&                     deathHandled = session.deathHandled;
+    bool&                     levelComplete = session.levelComplete;
+    float&                    completeTimer = session.completeTimer;  // seconds since the level was completed
+    const std::string&        currentLevelId = session.levelId();
+    constexpr float kCompleteFadeStart = GameSession::kCompleteFadeStart, kCompleteFadeEnd = GameSession::kCompleteFadeEnd;
 
     // Props: render-only meshes sitting on the collision-only pillar blocks.
     const auto buildProps = [&] {
@@ -118,7 +140,6 @@ int main() {
                               glm::vec3(0.5f), Material::Concrete);
         }
     };
-    buildProps();
 
     using Clock = std::chrono::steady_clock;
     Clock::time_point lastReport = Clock::now();
@@ -136,46 +157,14 @@ int main() {
     Camera             camera;
     TraumaManager      trauma;
     CameraFeel         feel;
-    MovementController player{world};
     MoveState          lastState = player.state();
-
-    Vehicles vehicles;              // drivable vehicles of the level, and who is in one
-    vehicles.reset(level.vehicles);
     float    hitStop = 0.0f;        // seconds left of the freeze after a roadkill
-    Combat  combat{world};
     Effects effects;
     Hud     hud;
     Rng     gameplayRng;
-    spawnTargets(level, combat);
-    Enemies enemies;
-    spawnEnemies(level, enemies, combat);
-
-    WeaponSet weapons{makeFists(), makePistol(), makeSmg(), makeShotgun(), makeRocketLauncher()};
-    std::size_t current = 0;  // start with Fists!
-    weapons[current]->equip();
-    std::unique_ptr<Weapon> offhand;  // optional left-hand weapon (dual wield)
     Blind blind;
-    Interact interact;
-    spawnPickups(level, interact);
-
-    PlayerHealth  health;
     DamageIndicators damageArcs;   // where recent hits came from (drawn around the crosshair)
     float         heldSeconds = 0.0f;  // how long the current human shield has been held
-    TriggerSystem triggers;
-    installTriggers(level, triggers);
-    PromptSystem  prompts;  // tutorial hints shown by `prompt` triggers
-    BriefingPlayer  briefing;             // lore screen between levels; the sim is frozen while active
-    LevelTransition afterBriefing;        // where to go once it ends
-    bool            briefingResume = false;  // a console preview: just resume play afterwards
-    std::string currentLevelId = kFirstLevel;
-    SpawnPoint  arrival    = level.spawnPoint();  // where the running level was entered
-    CheckpointTracker checkpoint;
-    checkpoint.arrive(arrival);
-    // Start at the level's spawn point, facing the way it says (not the controller's default).
-    player.respawn(arrival.pos);
-    camera.face(arrival.yaw);
-    bool        deathHandled = false;
-    bool        levelComplete = false;
     float       dmgFlash = 0.0f;
     std::string objectiveMsg;
     float       objectiveMsgTime = 0.0f;
@@ -187,38 +176,60 @@ int main() {
         const Vehicle* v = vehicles.driven();
         return (v ? v->orientation(alpha) : glm::quat(1.0f, 0.0f, 0.0f, 0.0f)) * camera.orientation({0.0f, 0.0f});
     };
-    // Leaves the vehicle at once with no clearance check (death, a hazard, a level load); `sendHome`
-    // also returns the vehicle to where it was parked.
-    const auto  dropOut = [&](bool sendHome) {
-        if (const Vehicle* v = vehicles.driven()) camera.setYaw(camera.yaw() + v->yaw());
-        vehicles.forceExit(sendHome);
+    // Leaves any vehicle with no clearance check (death, a hazard, a level load) and puts the player on foot
+    // at `feet`, facing `yaw`. `sendVehicleHome` also returns the vehicle to where it was parked. The camera
+    // yaw is relative to the vehicle while driving; face() makes it absolute again.
+    const auto  placePlayer = [&](const glm::vec3& feet, float yaw) {
+        session.teleport(feet);
+        camera.face(yaw);
     };
-    float       completeTimer = 0.0f;  // seconds since the level was completed
-    constexpr float kCompleteFadeStart = 1.5f, kCompleteFadeEnd = 3.5f;
+    const auto  backToCheckpoint = [&](bool sendVehicleHome) {
+        session.returnToCheckpoint(sendVehicleHome);
+        camera.face(checkpoint.current().yaw);
+    };
 
-    // ---- checkpoint and mission-progress saves (src/game/SaveSystem) ----------------------
-    // A save is the last checkpoint, the loadout and the finished missions; it is written on every
-    // checkpoint, portal and level completion, and by the `save` command.
-    Progress progress;
-    if (const std::string p1 = slotPath(1); saveExists(p1))
-        if (const auto d = readSave(p1)) progress.set(d->completedLevels);
-    // What the menus need to know about the save (Continue enabled? which level? hub unlocked?).
-    // Read from disk only when something may have changed.
-    bool              menuInfoStale = true;
-    ui::MenuContext   menuInfo;
-    const auto writeSlot = [&](int slot) -> bool {
-        menuInfoStale = true;
-        return writeSave(slotPath(slot),
-                         captureSave(currentLevelId, checkpoint.current(), health, weapons, current, offhand.get(), progress));
+    // Reacts to what the session did: new geometry to upload, a fresh run to reset the camera and
+    // effects for, a checkpoint reload. Call after every session operation that can change the level or
+    // the player's place. False if the world could not be uploaded (the game is closing).
+    const auto applySession = [&]() -> bool {
+        const unsigned e = session.takeEvents();
+        if (e & kWorldReplaced) {
+            if (!renderer::uploadWorld(world)) {
+                log::error("could not upload level '{}'", currentLevelId);
+                renderer::requestClose();
+                return false;
+            }
+            buildProps();
+        }
+        if (e & kRestarted) {
+            damageArcs.clear();
+            heldSeconds = 0.0f;
+            dmgFlash = 0.0f;
+            objectiveMsg.clear();
+            objectiveMsgTime = 0.0f;
+            hitStop = 0.0f;
+            effects = Effects{};
+            trauma  = TraumaManager{};
+            feel    = CameraFeel{};
+            blind   = Blind{};
+            camera  = Camera{};
+            camera.face(checkpoint.current().yaw);   // the arrival point, or the loaded checkpoint
+            lastState = player.state();
+            fovPrev = fovCur = menu.settings().fov;
+        }
+        if (e & kCheckpointReloaded) {
+            damageArcs.clear();
+            heldSeconds = 0.0f;
+            camera = Camera{};
+            camera.face(checkpoint.current().yaw);
+            trauma = TraumaManager{};
+            feel   = CameraFeel{};
+            blind  = Blind{};
+            dmgFlash = 0.0f;
+        }
+        return true;
     };
-    const auto refreshMenuInfo = [&] {
-        if (!menuInfoStale) return;
-        menuInfoStale = false;
-        menuInfo = {};
-        if (const std::string p1 = slotPath(1); saveExists(p1))
-            if (const auto d = readSave(p1)) { menuInfo.canContinue = true; menuInfo.continueDetail = describeSave(*d); }
-        menuInfo.canSelectLevel = progress.hubUnlocked();
-    };
+    if (!applySession()) return EXIT_FAILURE;   // uploads the first level and sets up the camera
 
     // Dev tooling (console, dev menu, perf stats). Not part of gameplay state.
     dev::DevState     dev;
@@ -226,136 +237,6 @@ int main() {
     dev::FrameProfile prof;
     dev::StatsInfo    statsInfo;
     Clock::time_point lastFrameStart = Clock::now();
-
-    // Unloads the running session and rebuilds a pristine level. Shares the
-    // spawn* helpers with startup so the two paths cannot diverge.
-    const auto resetGame = [&] {
-        world.resetDoors();
-        installTriggers(level, triggers);  // also re-arms every trigger
-        prompts.clear();
-        health.reset();
-        damageArcs.clear();
-        heldSeconds = 0.0f;
-        checkpoint.arrive(arrival);
-        deathHandled = levelComplete = false;
-        completeTimer = 0.0f;
-        dmgFlash = 0.0f;
-        objectiveMsg.clear();
-        objectiveMsgTime = 0.0f;
-        combat.clear();
-        spawnTargets(level, combat);
-        enemies.clear();
-        spawnEnemies(level, enemies, combat);
-        interact = Interact{};
-        spawnPickups(level, interact);
-        vehicles.reset(level.vehicles);  // everything parked, the player on foot
-        hitStop = 0.0f;
-        effects = Effects{};
-        trauma  = TraumaManager{};
-        feel    = CameraFeel{};
-        blind   = Blind{};
-        camera  = Camera{};
-        camera.face(arrival.yaw);
-        player.respawn(arrival.pos);
-        lastState = player.state();
-        weapons = {makeFists(), makePistol(), makeSmg(), makeShotgun(), makeRocketLauncher()};
-        current = 0;
-        weapons[current]->equip();
-        offhand.reset();
-        fovPrev = fovCur = menu.settings().fov;
-    };
-
-    // Replaces the running level with `id` (assets/levels/<id>.lvl) and starts it
-    // fresh at its named spawn `spawnName` (default spawn if empty or unknown). Returns false, leaving the current level untouched, if it cannot be read.
-    const auto switchLevel = [&](const std::string& id, const std::string& spawnName = {}) -> bool {
-        const std::string path = levelPath(CARNAGE_ASSET_DIR, id);
-        LevelLoad next = loadLevelFile(path);
-        for (const LevelIssue& i : next.issues) log::warn("{}", rec::describe(i, path));
-        if (!next.opened) return false;
-        loaded = std::move(next);
-        currentLevelId = id;
-        if (!spawnName.empty() && !level.hasSpawn(spawnName))
-            log::warn("level '{}' has no spawn '{}'; using its default spawn", id, spawnName);
-        arrival = level.spawnPoint(spawnName);
-        if (!renderer::uploadWorld(world)) {
-            log::error("could not upload level '{}'", id);
-            renderer::requestClose();
-        }
-        buildProps();
-        resetGame();
-        return true;
-    };
-
-    // Back to a fresh game: the first level at its default spawn. (Leaving to the main
-    // menu from the hub must not make "Play" start in the hub.)
-    const auto resetToFirstLevel = [&] {
-        if (currentLevelId != kFirstLevel && switchLevel(kFirstLevel)) return;
-        arrival = level.spawnPoint();
-        resetGame();
-    };
-
-    // Loads slot `slot`: rebuilds the saved level and puts the player at the saved checkpoint with the
-    // saved loadout. Returns "" on success, otherwise why not (the running game is left as it was
-    // whenever the save itself is unusable).
-    const auto loadSlot = [&](int slot) -> std::string {
-        const std::string path = slotPath(slot);
-        if (path.empty()) return std::format("slot must be 1-{}", kSaveSlots);
-        if (!saveExists(path)) return std::format("no save in slot {}", slot);
-        const auto d = readSave(path);
-        if (!d) return std::format("slot {} is damaged (see the log)", slot);
-        if (!switchLevel(d->levelId)) return std::format("cannot load level '{}' from slot {}", d->levelId, slot);
-        for (const std::string& id : d->completedLevels) progress.complete(id);
-        menuInfoStale = true;
-        const SpawnPoint sp = saveSpawn(*d);
-        checkpoint.reached(sp.pos, sp.yaw);
-        player.respawn(sp.pos);
-        camera.face(sp.yaw);
-        applyLoadout(*d, health, weapons, current, offhand);
-        return {};
-    };
-
-    // Fast checkpoint reload: keeps rooms, doors and cleared sectors, restores vitals and puts the
-    // player at the last checkpoint. Used after dying and by the pause menu when there is no save.
-    const auto reloadCheckpoint = [&] {
-        dropOut(false);
-        health.reset();
-        damageArcs.clear();
-        heldSeconds = 0.0f;
-        player.respawn(checkpoint.current().pos);
-        camera = Camera{};
-        camera.face(checkpoint.current().yaw);
-        trauma = TraumaManager{};
-        feel   = CameraFeel{};
-        blind  = Blind{};
-        dmgFlash = 0.0f;
-    };
-
-    // Starts the briefing `id` (assets/briefings/<id>.brf). Returns false, changing nothing,
-    // if it cannot be read or has no beats; the caller then skips straight to the destination.
-    const auto startBriefing = [&](const std::string& id) -> bool {
-        const std::string path = briefingPath(CARNAGE_ASSET_DIR, id);
-        BriefingLoad b = loadBriefingFile(path);
-        for (const rec::Issue& i : b.issues) log::warn("{}:{}: {}", path, i.line, i.message);
-        if (!b.opened || b.data.beats.empty()) return false;
-        for (const rec::Issue& i : checkBriefingImages(b.data, CARNAGE_ASSET_DIR))
-            log::warn("{}:{}: {}", path, i.line, i.message);
-        renderer::clearBriefingImage();
-        briefing.start(std::move(b.data));
-        return true;
-    };
-    // Called once when a briefing finishes or is skipped: frees its image and moves on.
-    const auto endBriefing = [&] {
-        renderer::clearBriefingImage();
-        briefing.reset();
-        if (briefingResume) { briefingResume = false; return; }
-        if (afterBriefing.type == TransitionType::Level) {
-            if (switchLevel(afterBriefing.next, afterBriefing.spawn)) { (void)writeSlot(1); return; }
-            log::error("cannot load next level '{}'; returning to the menu", afterBriefing.next);
-        }
-        menu.showMain();
-        input::setCursorCaptured(false);
-        resetToFirstLevel();
-    };
 
     // World sound with occlusion: geometry between the ear and the source
     // (a closed door, a wall) muffles it. One raycast per sound, game thread.
@@ -481,16 +362,13 @@ int main() {
                 if (a[0] != "default" && !level.hasSpawn(a[0]))
                     return std::unexpected("no spawn '" + a[0] + "' in this level (spawns: " + spawnList() + ")");
                 const SpawnPoint sp = level.spawnPoint(a[0] == "default" ? std::string_view{} : std::string_view(a[0]));
-                dropOut(false);
-                player.respawn(sp.pos);
-                camera.face(sp.yaw);
+                placePlayer(sp.pos, sp.yaw);
                 return std::format("teleported to spawn {} ({:.1f} {:.1f} {:.1f})", a[0], sp.pos.x, sp.pos.y, sp.pos.z);
             }
             if (a.size() < 3) return std::unexpected("usage: tp <x> <y> <z> | tp <spawn name> (spawns: " + spawnList() + ")");
             const auto x = dev::parseFloat(a[0]), y = dev::parseFloat(a[1]), z = dev::parseFloat(a[2]);
             if (!x || !y || !z) return std::unexpected("tp: coordinates must be numbers");
-            dropOut(false);
-            player.respawn({*x, *y, *z});
+            camera.setYaw(camera.yaw() + session.teleport({*x, *y, *z}));
             return std::format("teleported to {:.1f} {:.1f} {:.1f}", *x, *y, *z);
         });
         console.add("pos", "print player position and state", [&](Args) -> CmdResult {
@@ -499,9 +377,7 @@ int main() {
                                name(player.state()), player.horizontalSpeed());
         });
         console.add("respawn", "return to the last checkpoint", [&](Args) -> CmdResult {
-            dropOut(false);
-            player.respawn(checkpoint.current().pos);
-            camera.face(checkpoint.current().yaw);
+            backToCheckpoint(false);
             return std::string("respawned");
         });
         console.add("vehicle", "vehicle - list this level's vehicles | vehicle <n> - teleport beside one", [&](Args a) -> CmdResult {
@@ -519,10 +395,8 @@ int main() {
             if (!n || *n < 1 || static_cast<std::size_t>(*n) > vehicles.size())
                 return std::unexpected(std::format("usage: vehicle <1-{}>", vehicles.size()));
             const Vehicle& v = vehicles.at(static_cast<std::size_t>(*n - 1));
-            dropOut(false);
             const glm::vec2 side = -v.right() * (v.spec().halfWidth + 1.6f);
-            player.respawn(v.position() + glm::vec3(side.x, 0.0f, side.y));
-            camera.face(v.yaw());
+            placePlayer(v.position() + glm::vec3(side.x, 0.0f, side.y), v.yaw());
             return std::format("beside the {}: press {} to get in", vehicleTypeName(v.type()),
                                keyName(menu.settings().keys.key(Action::Grab)));
         });
@@ -548,24 +422,27 @@ int main() {
         console.add("level", "level <id> [spawn] - load a level (assets/levels/<id>.lvl)", [&](Args a) -> CmdResult {
             if (a.empty() || !validLevelId(a[0])) return std::unexpected("usage: level <id> [spawn name]");
             const std::string spawnName = a.size() > 1 ? a[1] : std::string{};
-            if (!switchLevel(a[0], spawnName)) return std::unexpected("cannot load level '" + a[0] + "' (see the log)");
+            if (!session.switchLevel(a[0], spawnName)) return std::unexpected("cannot load level '" + a[0] + "' (see the log)");
+            applySession();
             return std::format("loaded {} at spawn {}", a[0], spawnName.empty() ? "default" : spawnName);
         });
         console.add("win", "trigger the level-complete transition", [&](Args) -> CmdResult {
-            if (!levelComplete) { levelComplete = true; completeTimer = 0.0f; }
+            session.markComplete();
             return std::string("level complete");
         });
         console.add("save", "save [slot 1-9] - save the checkpoint, loadout and progress", [&](Args a) -> CmdResult {
             const int slot = a.empty() ? 1 : dev::parseInt(a[0]).value_or(0);
             if (!validSlot(slot)) return std::unexpected(std::format("usage: save [slot 1-{}]", kSaveSlots));
-            if (!writeSlot(slot)) return std::unexpected("could not write " + slotPath(slot) + " (see the log)");
+            if (!session.writeSlot(slot)) return std::unexpected("could not write " + slotPath(slot, session.config().saveDir) + " (see the log)");
             const glm::vec3 c = checkpoint.current().pos;
             return std::format("saved {} ({} at {:.1f} {:.1f} {:.1f})", slotPath(slot), currentLevelId, c.x, c.y, c.z);
         });
         console.add("load", "load [slot 1-9] - load a save (rebuilds the level at its checkpoint)", [&](Args a) -> CmdResult {
             const int slot = a.empty() ? 1 : dev::parseInt(a[0]).value_or(0);
             if (!validSlot(slot)) return std::unexpected(std::format("usage: load [slot 1-{}]", kSaveSlots));
-            if (const std::string err = loadSlot(slot); !err.empty()) return std::unexpected(err);
+            const std::string err = session.loadSlot(slot);
+            applySession();
+            if (!err.empty()) return std::unexpected(err);
             return std::format("loaded slot {} ({})", slot, currentLevelId);
         });
         console.add("progress", "list the missions completed so far", [&](Args) -> CmdResult {
@@ -592,10 +469,8 @@ int main() {
         });
         console.add("briefing", "briefing <id> - preview a briefing (close the console to watch)", [&](Args a) -> CmdResult {
             if (a.empty() || !validLevelId(a[0])) return std::unexpected("usage: briefing <id>");
-            afterBriefing  = {};
-            briefingResume = true;
-            if (!startBriefing(a[0])) {
-                briefingResume = false;
+            renderer::clearBriefingImage();
+            if (!session.previewBriefing(a[0])) {
                 return std::unexpected("cannot load briefing '" + a[0] + "' (see the log)");
             }
             return std::format("playing briefing {}", a[0]);
@@ -688,7 +563,14 @@ int main() {
                     }
                 }
                 audio::setMenuMusic(briefing.active() && briefing.data().music);
-                if (be.ended) endBriefing();
+                if (be.ended) {
+                    renderer::clearBriefingImage();
+                    if (session.finishBriefing() == BriefingEnded::MainMenu) {
+                        menu.showMain();
+                        input::setCursorCaptured(false);
+                    }
+                    applySession();
+                }
                 input::endTick();
                 ++ticks;
                 return;
@@ -705,46 +587,18 @@ int main() {
                 mi2.up      = input::pressedRepeat(GLFW_KEY_UP) || input::pressedRepeat(GLFW_KEY_W);
                 mi2.down    = input::pressedRepeat(GLFW_KEY_DOWN) || input::pressedRepeat(GLFW_KEY_S);
                 mi2.confirm = input::pressed(GLFW_KEY_ENTER) || input::pressed(GLFW_KEY_KP_ENTER) || input::pressed(GLFW_KEY_SPACE);
-                refreshMenuInfo();
-                menu.setContext(menuInfo);
+                menu.setContext(session.menuContext());
                 const bool wasActive = menu.active();
-                switch (menu.update(mi2, renderer::aspect())) {
-                    case ui::MenuAction::Play:  input::setCursorCaptured(true);  break;
-                    case ui::MenuAction::Pause: input::setCursorCaptured(false); break;
-                    case ui::MenuAction::Quit:  renderer::requestClose();        break;
-                    case ui::MenuAction::MainMenu:
-                        input::setCursorCaptured(false);
-                        resetToFirstLevel();
-                        break;
-                    case ui::MenuAction::Continue:
-                        if (const std::string err = loadSlot(1); err.empty()) {
-                            input::setCursorCaptured(true);
-                        } else {
-                            log::warn("Continue failed: {}", err);
-                            menu.showMain();
-                        }
-                        break;
-                    case ui::MenuAction::SelectLevel:
-                        if (switchLevel(std::string(kHubLevelId))) input::setCursorCaptured(true);
-                        else                                        menu.showMain();
-                        break;
-                    case ui::MenuAction::LoadCheckpoint:
-                        // The saved checkpoint if there is one, otherwise the one reached this run.
-                        if (const std::string err = loadSlot(1); !err.empty()) {
-                            log::info("No usable save ({}); reloading this run's checkpoint", err);
-                            reloadCheckpoint();
-                        }
-                        input::setCursorCaptured(true);
-                        break;
-                    case ui::MenuAction::SaveCheckpoint:
-                        menu.notify(writeSlot(1) ? "CHECKPOINT SAVED" : "COULD NOT SAVE (SEE THE LOG)");
-                        break;
-                    case ui::MenuAction::RestartLevel:
-                        resetGame();
-                        input::setCursorCaptured(true);
-                        break;
-                    case ui::MenuAction::None:  break;
-                }
+                const bool fromMainMenu = menu.atMainMenu();   // before update(): Play from the main menu is New Game
+                // The session decides what each action does (and refuses rows that are not available);
+                // main.cpp applies the outcome to the window.
+                const MenuOutcome mo = session.handleMenuAction(menu.update(mi2, renderer::aspect()), fromMainMenu);
+                applySession();
+                if (mo.quit) renderer::requestClose();
+                if (mo.cursor == CursorAction::Capture) input::setCursorCaptured(true);
+                if (mo.cursor == CursorAction::Release) input::setCursorCaptured(false);
+                if (mo.showMainMenu) menu.showMain();
+                if (!mo.notice.empty()) menu.notify(mo.notice);
                 if (menu.settings().vsync != appliedVsync) {
                     appliedVsync = menu.settings().vsync;
                     renderer::setVsync(appliedVsync);
@@ -775,13 +629,12 @@ int main() {
             PromptEvents promptEvents;  // what the player did this tick, for prompts waiting on it
 
             if (health.dead && !deathHandled && health.readyToRespawn()) {
-                reloadCheckpoint();
+                session.reloadCheckpoint();
+                applySession();
                 say("CHECKPOINT RELOADED");
             }
             if (alive && kPressed(Action::Respawn)) {
-                dropOut(false);
-                player.respawn(checkpoint.current().pos);
-                camera.face(checkpoint.current().yaw);
+                backToCheckpoint(false);
             }
 
             // 1-5 equips the right hand; Alt+2..5 equips the left hand; Alt+1
@@ -1081,12 +934,10 @@ int main() {
                         if (te.condition == TriggerCondition::SectorCleared) say("SECTOR CLEARED - DOOR OPEN");
                         break;
                     case TriggerAction::Checkpoint:
-                        checkpoint.reached(te.point, worldYaw());
-                        say(writeSlot(1) ? "CHECKPOINT SAVED" : "CHECKPOINT");
+                        say(session.reachCheckpoint(te.point, worldYaw()) ? "CHECKPOINT SAVED" : "CHECKPOINT");
                         break;
                     case TriggerAction::Complete:
-                        if (!levelComplete) completeTimer = 0.0f;
-                        levelComplete = true;
+                        session.markComplete();
                         say("LEVEL COMPLETE");
                         break;
                     case TriggerAction::Prompt:
@@ -1098,9 +949,7 @@ int main() {
                     case TriggerAction::Respawn:
                         // A hazard (freezing sea): back to the last checkpoint, keeping health and the level
                         // state. A vehicle in the water goes back to where it was parked.
-                        dropOut(true);
-                        player.respawn(checkpoint.current().pos);
-                        camera.face(checkpoint.current().yaw);
+                        backToCheckpoint(true);
                         trauma.add(0.6f);
                         audio::play(audio::Sfx::Land, 0.8f);
                         say("FREEZING WATER - BACK AT THE CHECKPOINT");
@@ -1108,55 +957,35 @@ int main() {
                 }
             }
             if (portal) {
-                // A mission gate: leave this level for another, arriving at the gate's spawn.
-                const std::string targetId = portal->first;
-                if (switchLevel(targetId, portal->second)) {
-                    (void)writeSlot(1);  // entering a level is a save point
+                // A mission gate: leave this level for another, arriving at the gate's spawn. If the
+                // level cannot be loaded the session falls back to the main menu on a fresh first level.
+                if (session.travel(portal->first, portal->second) == PortalResult::Traveled) {
+                    applySession();
                     audio::play(audio::Sfx::Pickup, 0.8f, 0.0f, 0.6f);
                     std::string title = currentLevelId;
                     std::transform(title.begin(), title.end(), title.begin(),
                                    [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
                     say(("ENTERING " + title).c_str());
-                    input::endTick();
-                    ++ticks;
-                    return;
-                }
-                log::error("portal to '{}' failed; the level could not be loaded", targetId);
-                say("PORTAL OFFLINE");
-            }
-            if (levelComplete) {
-                completeTimer += fdt;
-                // Fade out, then go where the level says: straight into the next
-                // level, or (the default, or if that fails) back to the main menu.
-                if (completeTimer >= kCompleteFadeEnd) {
-                    const LevelTransition next = completionTransition(level);
-                    // Record the mission as finished before anything else can go wrong. Until the next
-                    // level is entered (below, or after its briefing) the save still points at this
-                    // level's last checkpoint, so quitting during a briefing loses nothing.
-                    progress.complete(currentLevelId);
-                    (void)writeSlot(1);
-                    if (!next.briefing.empty()) {
-                        afterBriefing  = next;
-                        briefingResume = false;
-                        if (startBriefing(next.briefing)) {
-                            input::endTick();
-                            ++ticks;
-                            return;
-                        }
-                        log::warn("briefing '{}' could not be played; continuing without it", next.briefing);
-                    }
-                    if (next.type == TransitionType::Level) {
-                        if (switchLevel(next.next, next.spawn)) {
-                            (void)writeSlot(1);
-                            input::endTick();
-                            ++ticks;
-                            return;
-                        }
-                        log::error("cannot load next level '{}'; returning to the menu", next.next);
-                    }
+                } else {
+                    applySession();
                     menu.showMain();
                     input::setCursorCaptured(false);
-                    resetToFirstLevel();
+                }
+                input::endTick();
+                ++ticks;
+                return;
+            }
+            if (levelComplete) {
+                // Fade out, then the session goes where the level says: a briefing, straight into the
+                // next level, or (the default, or if that fails) back to the main menu.
+                const CompletionStep step = session.updateCompletion(fdt);
+                if (step != CompletionStep::Waiting) {
+                    if (step == CompletionStep::Briefing) renderer::clearBriefingImage();
+                    if (step == CompletionStep::MainMenu) {
+                        menu.showMain();
+                        input::setCursorCaptured(false);
+                    }
+                    applySession();
                     input::endTick();
                     ++ticks;
                     return;
