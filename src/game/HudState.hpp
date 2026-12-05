@@ -1,12 +1,15 @@
 #pragma once
 #include "core/PostFx.hpp"
 #include "game/Movement.hpp"
+#include "game/Vehicle.hpp"
 
 #include <glm/glm.hpp>
 
 #include <array>
 #include <cstddef>
 #include <span>
+#include <string>
+#include <string_view>
 
 namespace carnage {
 
@@ -96,6 +99,33 @@ inline constexpr float kGripSeconds     = 0.35f;
 // Holding wins over a seizable enemy in reach. The shield is the held enemy's health fraction
 // (it soaks the shots aimed at the player); the throw is ready as long as the shield is alive.
 SeizeHud seizeHud(bool holdingEnemy, bool staggeredInReach, float shieldHp, float shieldMaxHp, float heldSeconds);
+
+// ---- vehicles ---------------------------------------------------------------------------------
+
+enum class VehicleHudState {
+    None,      // on foot with nothing to board
+    CanEnter,  // a vehicle is in reach: show "[E] ENTER SNOWCAT"
+    Driving,   // speed and boost gauges and "[E] EXIT"
+};
+
+struct VehicleHud {
+    VehicleHudState state = VehicleHudState::None;
+    VehicleType     type = VehicleType::Snowcat;
+    float           speed01 = 0.0f;        // 0..1 of the boost top speed
+    float           cruise01 = 0.0f;       // where the plain top speed sits on the speed bar
+    float           kmh = 0.0f;            // the number shown
+    float           boost01 = 0.0f;        // boost tank
+    bool            boosting = false;
+    bool            boostLocked = false;   // emptied and recharging
+};
+
+// Driving wins over a vehicle in reach. Speeds are m/s. Non-finite or negative inputs read as zero.
+VehicleHud vehicleHud(bool driving, bool canEnter, VehicleType type, float speed, float cruiseSpeed, float boostSpeed,
+                      float boost01, bool boosting, bool boostLocked);
+
+// The prompt line: "[E] ENTER SNOWCAT" / "[E] ENTER JEEP" in reach, "[E] EXIT" while driving, empty otherwise.
+// `key` is the player's bound grab/interact key.
+std::string vehiclePrompt(const VehicleHud& h, std::string_view key);
 
 // ---- crosshair --------------------------------------------------------------------------------
 

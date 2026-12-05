@@ -97,6 +97,35 @@ SeizeHud seizeHud(bool holdingEnemy, bool staggeredInReach, float shieldHp, floa
     return h;
 }
 
+VehicleHud vehicleHud(bool driving, bool canEnter, VehicleType type, float speed, float cruiseSpeed, float boostSpeed,
+                      float boost01, bool boosting, bool boostLocked) {
+    const auto clean = [](float v) { return std::isfinite(v) && v > 0.0f ? v : 0.0f; };
+    VehicleHud h;
+    h.type = type;
+    if (driving)        h.state = VehicleHudState::Driving;
+    else if (canEnter)  h.state = VehicleHudState::CanEnter;
+    if (h.state != VehicleHudState::Driving) return h;
+
+    const float top = clean(boostSpeed);
+    h.speed01     = top > 0.0f ? std::clamp(clean(speed) / top, 0.0f, 1.0f) : 0.0f;
+    h.cruise01    = top > 0.0f ? std::clamp(clean(cruiseSpeed) / top, 0.0f, 1.0f) : 0.0f;
+    h.kmh         = clean(speed) * 3.6f;
+    h.boost01     = std::clamp(clean(boost01), 0.0f, 1.0f);
+    h.boosting    = boosting;
+    h.boostLocked = boostLocked;
+    return h;
+}
+
+std::string vehiclePrompt(const VehicleHud& h, std::string_view key) {
+    const std::string k = "[" + std::string(key) + "] ";
+    switch (h.state) {
+        case VehicleHudState::CanEnter: return k + "ENTER " + std::string(vehicleLabel(h.type));
+        case VehicleHudState::Driving:  return k + "EXIT";
+        case VehicleHudState::None:     break;
+    }
+    return {};
+}
+
 CrosshairWarning crosshairWarning(float hp, float timeSeconds) {
     CrosshairWarning w;
     w.active = lowHealthSeverity(hp) > 0.0f;

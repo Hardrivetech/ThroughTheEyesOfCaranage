@@ -19,9 +19,10 @@ public:
     void hitMarker(bool kill) { hit_ = 1.0f; kill_ = kill; }
     void update(float dt) { hit_ = hit_ > dt * 5.0f ? hit_ - dt * 5.0f : 0.0f; }
 
-    // `left` is the off-hand weapon (null when empty or holding an item).
+    // `left` is the off-hand weapon (null when empty or holding an item). `onFoot` false (driving)
+    // leaves out the crosshair, the muzzle tint and the ammo pips; hit markers and impact flashes stay.
     void build(const Weapon& weapon, const Weapon* left, const Effects& fx,
-               const glm::mat4& viewProj, float aspect, std::vector<OverlayRect>& out) const;
+               const glm::mat4& viewProj, float aspect, std::vector<OverlayRect>& out, bool onFoot = true) const;
 
     // "PRESS [E] GRAB" style prompt, lower-centre.
     static void prompt(std::string_view key, std::string_view verb, float aspect,
@@ -39,6 +40,10 @@ public:
     // "[F] SEIZE" while a staggered enemy is in reach; while holding one as a shield, its
     // integrity bar and the "[F] THROW" prompt. `key` is the player's bound grab/throw key.
     static void seize(const SeizeHud& s, std::string_view key, float aspect, std::vector<OverlayRect>& out);
+
+    // "[E] ENTER SNOWCAT" when a vehicle is in reach; while driving, the speed and boost bars and
+    // "[E] EXIT". `key` is the player's bound grab/interact key.
+    static void vehicle(const VehicleHud& v, std::string_view key, float aspect, std::vector<OverlayRect>& out);
 
     // Fading crimson arcs around the crosshair, one per recent attacker direction.
     static void damageArcs(std::span<const DamageArc> arcs, float aspect, std::vector<OverlayRect>& out);

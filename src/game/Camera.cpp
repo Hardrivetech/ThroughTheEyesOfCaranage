@@ -28,6 +28,10 @@ void Camera::face(float yawRadians) {
     pitch_ = 0.0f;
 }
 
+void Camera::setYaw(float yawRadians) {
+    yaw_ = std::remainder(yawRadians, glm::two_pi<float>());
+}
+
 glm::quat Camera::orientation(glm::vec2 recoil) const {
     const float pitch = std::clamp(pitch_ + recoil.x, -kMaxPitch, kMaxPitch);
     return glm::angleAxis(yaw_ + recoil.y, kUp) * glm::angleAxis(pitch, kRight);
@@ -38,8 +42,8 @@ glm::vec3 Camera::forward() const {
 }
 
 glm::mat4 Camera::view(const glm::vec3& eye, const ShakeOffset& shake, float roll,
-                       glm::vec2 recoil) const {
-    const glm::quat base = orientation(recoil);
+                       glm::vec2 recoil, const glm::quat& frame) const {
+    const glm::quat base = frame * orientation(recoil);
     const glm::quat q    = base * glm::quat(shake.rotation) * glm::angleAxis(roll, kBack);
     const glm::vec3 pos  = eye + base * shake.translation;
     return glm::inverse(glm::translate(glm::mat4(1.0f), pos) * glm::mat4_cast(q));

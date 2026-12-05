@@ -50,11 +50,11 @@ void Hud::drawAmmo(const Weapon& w, float side, float aspect, std::vector<Overla
 }
 
 void Hud::build(const Weapon& w, const Weapon* left, const Effects& fx, const glm::mat4& viewProj, float aspect,
-                std::vector<OverlayRect>& out) const {
+                std::vector<OverlayRect>& out, bool onFoot) const {
     const WeaponStats& s = w.stats();
 
     // Muzzle tint across the whole screen.
-    if (w.flashing())
+    if (onFoot && w.flashing())
         out.push_back({{-1.0f, -1.0f}, {1.0f, 1.0f}, {1.0f, 0.8f, 0.4f, 0.10f * w.flashT()}});
 
     // Projected impact flashes.
@@ -70,15 +70,17 @@ void Hud::build(const Weapon& w, const Weapon* left, const Effects& fx, const gl
     }
 
     // Crosshair: four ticks that open up with recoil and the shot kick.
-    const float open = 0.010f + w.recoil().current().x * 0.9f + w.kick(1.0f) * 0.006f;
-    const float len  = 0.013f;
-    const float th   = 0.0016f;
-    const glm::vec4 white{1.0f, 1.0f, 1.0f, 0.85f};
-    out.push_back(rect({0.0f, open + len}, {th, len}, aspect, white));
-    out.push_back(rect({0.0f, -open - len}, {th, len}, aspect, white));
-    out.push_back(rect({(open + len) * 1.0f / aspect, 0.0f}, {len, th}, aspect, white));
-    out.push_back(rect({-(open + len) * 1.0f / aspect, 0.0f}, {len, th}, aspect, white));
-    out.push_back(rect({0.0f, 0.0f}, {0.0016f, 0.0016f}, aspect, {1.0f, 1.0f, 1.0f, 0.6f}));
+    if (onFoot) {
+        const float open = 0.010f + w.recoil().current().x * 0.9f + w.kick(1.0f) * 0.006f;
+        const float len  = 0.013f;
+        const float th   = 0.0016f;
+        const glm::vec4 white{1.0f, 1.0f, 1.0f, 0.85f};
+        out.push_back(rect({0.0f, open + len}, {th, len}, aspect, white));
+        out.push_back(rect({0.0f, -open - len}, {th, len}, aspect, white));
+        out.push_back(rect({(open + len) * 1.0f / aspect, 0.0f}, {len, th}, aspect, white));
+        out.push_back(rect({-(open + len) * 1.0f / aspect, 0.0f}, {len, th}, aspect, white));
+        out.push_back(rect({0.0f, 0.0f}, {0.0016f, 0.0016f}, aspect, {1.0f, 1.0f, 1.0f, 0.6f}));
+    }
 
     // Hit marker: an X made of four small diagonal-ish blocks.
     if (hit_ > 0.0f) {
@@ -92,6 +94,8 @@ void Hud::build(const Weapon& w, const Weapon* left, const Effects& fx, const gl
             }
         }
     }
+
+    if (!onFoot) return;
 
     // Right-hand ammo pips (bottom right) and reload bar.
     if (!s.infiniteAmmo) {
@@ -232,6 +236,52 @@ void Hud::seize(const SeizeHud& s, std::string_view key, float aspect, std::vect
     out.push_back({{-pw * 0.5f, py}, {pw * 0.5f, py + ph}, withAlpha(kSteel, 0.9f)});
     out.push_back({{-pw * 0.5f, py}, {-pw * 0.5f + pw * s.grip01, py + ph}, withAlpha(s.shieldWeak ? kCrimson : kAmber, 0.95f)});
     centredText(state, py - 0.012f, 0.0050f, aspect, withAlpha(s.shieldWeak ? kCrimson : kAmber, 0.9f), out);
+}
+
+void Hud::vehicle(const VehicleHud& v, std::string_view key, float aspect, std::vector<OverlayRect>& out) {
+    if (v.state == VehicleHudState::None) return;
+    const std::string prompt = vehiclePrompt(v, key);
+
+    if (v.state == VehicleHudState::CanEnter) {
+        constexpr float px = 0.0075f;
+        const float w = ui::textWidth(prompt, px, aspect);
+        bracketCorners({-w * 0.5f - 0.03f / aspect, -0.335f}, {w * 0.5f + 0.03f / aspect, -0.27f}, aspect, withAlpha(kAmber, 0.9f), out);
+        centredText(prompt, -0.30f, px, aspect, withAlpha(kAmber, 0.98f), out);
+        return;
+    }
+
+    // Driving: speed bar (amber up to the plain top speed, crimson in the boost range), boost bar below it.
+    const float w = 0.40f / aspect * 2.0f;
+    const float x0 = -w * 0.5f;
+    const auto at = [&](float m) { return x0 + w * std::clamp(m, 0.0f, 1.0f); };
+
+    const float sy = -0.870f, sh = 0.018f;
+    out.push_back({{x0, sy}, {x0 + w, sy + sh}, withAlpha(kSteel, 0.85f)});
+    const bool overCruise = v.speed01 > v.cruise01 + 0.01f;
+    if (v.speed01 > 0.0f)
+        out.push_back({{x0, sy}, {at(v.speed01), sy + sh}, withAlpha(overCruise ? kCrimson : kAmber, 0.95f)});
+    const float tw = 0.0016f / aspect * 2.0f;
+    out.push_back({{at(v.cruise01) - tw, sy - 0.006f}, {at(v.cruise01) + tw, sy + sh + 0.006f}, kCrimson});
+    bracketCorners({x0 - 0.006f / aspect * 2.0f, sy - 0.008f}, {x0 + w + 0.006f / aspect * 2.0f, sy + sh + 0.008f}, aspect,
+                   withAlpha(kAmber, 0.8f), out);
+
+    constexpr float lpx = 0.0050f;
+    const std::string speedText = std::to_string(static_cast<int>(v.kmh + 0.5f)) + " KM/H";
+    const float stw = ui::textWidth(speedText, lpx, aspect);
+    ui::drawText(out, speedText, {x0 + w - stw, sy + sh + 0.050f}, lpx, aspect, overCruise ? kCrimson : kAmber);
+    ui::drawText(out, std::string(vehicleLabel(v.type)), {x0, sy + sh + 0.050f}, lpx, aspect, withAlpha(kAmber, 0.9f));
+
+    const float by = -0.902f, bh = 0.011f;
+    out.push_back({{x0, by}, {x0 + w, by + bh}, withAlpha(kSteel, 0.85f)});
+    glm::vec4 bc = withAlpha(kAmber, 0.9f);
+    if (v.boostLocked) bc = withAlpha(kCrimson, 0.65f);
+    else if (v.boosting) bc = {1.0f, 0.85f, 0.55f, 1.0f};
+    if (v.boost01 > 0.0f) out.push_back({{x0, by}, {at(v.boost01), by + bh}, bc});
+    const char* state = v.boostLocked ? "RECHARGING" : (v.boosting ? "BOOST" : "TURBO");
+    ui::drawText(out, state, {x0 + w + 0.015f / aspect * 2.0f, by + bh + 0.004f}, 0.0040f, aspect,
+                 withAlpha(v.boostLocked ? kCrimson : kAmber, 0.9f));
+
+    centredText(prompt, -0.66f, 0.0055f, aspect, withAlpha(kAmber, 0.85f), out);
 }
 
 void Hud::damageArcs(std::span<const DamageArc> arcs, float aspect, std::vector<OverlayRect>& out) {

@@ -33,13 +33,19 @@ public:
     // as the movement controller: 0 faces -Z, +pi/2 faces -X.
     void face(float yawRadians);
 
+    // Sets the yaw only (the pitch is kept). While driving, the yaw is relative to the vehicle.
+    void setYaw(float yawRadians);
+
     // Aim orientation. `recoil` = (pitch, yaw) offset from weapon recoil.
     glm::quat orientation(glm::vec2 recoil = glm::vec2(0.0f)) const;
     glm::vec3 forward() const;
 
-    // `roll` leans the camera (radians, positive = head tilts left).
+    // `roll` leans the camera (radians, positive = head tilts left). `frame` is a rotation the whole
+    // view rides on: a vehicle's heading, pitch and roll, so the yaw and pitch above are then
+    // relative to the vehicle. The identity (the default) leaves the view unchanged.
     glm::mat4 view(const glm::vec3& eye, const ShakeOffset& shake, float roll,
-                   glm::vec2 recoil = glm::vec2(0.0f)) const;
+                   glm::vec2 recoil = glm::vec2(0.0f),
+                   const glm::quat& frame = glm::quat(1.0f, 0.0f, 0.0f, 0.0f)) const;
     glm::mat4 projection(float aspect) const;
 
 private:

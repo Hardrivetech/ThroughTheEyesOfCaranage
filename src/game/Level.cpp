@@ -149,6 +149,22 @@ bool parsePickup(Record& r, LevelData& level) {
     return true;
 }
 
+bool parseVehicle(Record& r, LevelData& level) {
+    VehicleSpawn v;
+    if (const auto t = r.raw("type")) {
+        if (const auto vt = parseVehicleType(*t)) v.type = *vt;
+        else r.fail("unknown vehicle type '" + std::string(*t) + "' (snowcat or syndicate_jeep)");
+    } else {
+        r.fail("missing 'type'");
+    }
+    v.pos = r.vec3("pos", v.pos, true);
+    v.yaw = glm::radians(r.number("yaw", 0.0f));
+    r.finish();
+    if (r.failed()) return false;
+    level.vehicles.push_back(v);
+    return true;
+}
+
 bool parseTrigger(Record& r, LevelData& level) {
     TriggerVolume t;
     const auto when = r.raw("when");
@@ -378,6 +394,12 @@ void mergePiece(Piece& parent, const Piece& child, const Placement& place, const
         nk.yaw = k.yaw + place.yawRadians();
         p.pickups.push_back(nk);
     }
+    for (const VehicleSpawn& v : c.vehicles) {
+        VehicleSpawn nv = v;
+        nv.pos = place.point(v.pos);
+        nv.yaw = v.yaw + place.yawRadians();
+        p.vehicles.push_back(nv);
+    }
     for (std::size_t i = 0; i < c.triggers.size(); ++i) {
         const TriggerVolume& v = c.triggers[i];
         TriggerVolume t = v;
@@ -493,6 +515,7 @@ Piece parsePiece(ParseCtx& ctx, std::string_view text, const std::string& file, 
         else if (kind == "target")    ok = parseTarget(r, level);
         else if (kind == "enemy")     ok = parseEnemy(r, level);
         else if (kind == "pickup")    ok = parsePickup(r, level);
+        else if (kind == "vehicle")   ok = parseVehicle(r, level);
         else if (kind == "trigger") {
             ok = parseTrigger(r, level);
             if (ok) piece.locs.push_back({file, lineNo});

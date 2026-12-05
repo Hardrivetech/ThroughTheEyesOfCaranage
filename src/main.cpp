@@ -25,6 +25,7 @@
 #include "game/PlayerHealth.hpp"
 #include "game/SaveSystem.hpp"
 #include "game/Triggers.hpp"
+#include "game/Vehicle.hpp"
 #include "game/Trauma.hpp"
 #include "game/Viewmodel.hpp"
 #include "game/Weapons.hpp"
@@ -138,6 +139,9 @@ int main() {
     MovementController player{world};
     MoveState          lastState = player.state();
 
+    Vehicles vehicles;              // drivable vehicles of the level, and who is in one
+    vehicles.reset(level.vehicles);
+    float    hitStop = 0.0f;        // seconds left of the freeze after a roadkill
     Combat  combat{world};
     Effects effects;
     Hud     hud;
@@ -176,6 +180,19 @@ int main() {
     std::string objectiveMsg;
     float       objectiveMsgTime = 0.0f;
     const auto  say = [&](const char* m) { objectiveMsg = m; objectiveMsgTime = 3.5f; };
+    // While driving, the camera's yaw is relative to the vehicle. These give the world heading and the
+    // full view rotation either way.
+    const auto  worldYaw = [&] { const Vehicle* v = vehicles.driven(); return camera.yaw() + (v ? v->yaw() : 0.0f); };
+    const auto  viewRot = [&](float alpha) {
+        const Vehicle* v = vehicles.driven();
+        return (v ? v->orientation(alpha) : glm::quat(1.0f, 0.0f, 0.0f, 0.0f)) * camera.orientation({0.0f, 0.0f});
+    };
+    // Leaves the vehicle at once with no clearance check (death, a hazard, a level load); `sendHome`
+    // also returns the vehicle to where it was parked.
+    const auto  dropOut = [&](bool sendHome) {
+        if (const Vehicle* v = vehicles.driven()) camera.setYaw(camera.yaw() + v->yaw());
+        vehicles.forceExit(sendHome);
+    };
     float       completeTimer = 0.0f;  // seconds since the level was completed
     constexpr float kCompleteFadeStart = 1.5f, kCompleteFadeEnd = 3.5f;
 
@@ -231,6 +248,8 @@ int main() {
         spawnEnemies(level, enemies, combat);
         interact = Interact{};
         spawnPickups(level, interact);
+        vehicles.reset(level.vehicles);  // everything parked, the player on foot
+        hitStop = 0.0f;
         effects = Effects{};
         trauma  = TraumaManager{};
         feel    = CameraFeel{};
@@ -298,6 +317,7 @@ int main() {
     // Fast checkpoint reload: keeps rooms, doors and cleared sectors, restores vitals and puts the
     // player at the last checkpoint. Used after dying and by the pause menu when there is no save.
     const auto reloadCheckpoint = [&] {
+        dropOut(false);
         health.reset();
         damageArcs.clear();
         heldSeconds = 0.0f;
@@ -442,7 +462,7 @@ int main() {
             else if (k == "ranged") type = EnemyType::Ranged;
             else return std::unexpected("type must be melee or ranged");
             const int n = a.size() > 1 ? std::clamp(dev::parseInt(a[1]).value_or(1), 1, 16) : 1;
-            const float yaw = camera.yaw();
+            const float yaw = worldYaw();
             const glm::vec3 fwd{-std::sin(yaw), 0.0f, -std::cos(yaw)};
             const glm::vec3 right{std::cos(yaw), 0.0f, -std::sin(yaw)};
             for (int i = 0; i < n; ++i) {
@@ -461,6 +481,7 @@ int main() {
                 if (a[0] != "default" && !level.hasSpawn(a[0]))
                     return std::unexpected("no spawn '" + a[0] + "' in this level (spawns: " + spawnList() + ")");
                 const SpawnPoint sp = level.spawnPoint(a[0] == "default" ? std::string_view{} : std::string_view(a[0]));
+                dropOut(false);
                 player.respawn(sp.pos);
                 camera.face(sp.yaw);
                 return std::format("teleported to spawn {} ({:.1f} {:.1f} {:.1f})", a[0], sp.pos.x, sp.pos.y, sp.pos.z);
@@ -468,6 +489,7 @@ int main() {
             if (a.size() < 3) return std::unexpected("usage: tp <x> <y> <z> | tp <spawn name> (spawns: " + spawnList() + ")");
             const auto x = dev::parseFloat(a[0]), y = dev::parseFloat(a[1]), z = dev::parseFloat(a[2]);
             if (!x || !y || !z) return std::unexpected("tp: coordinates must be numbers");
+            dropOut(false);
             player.respawn({*x, *y, *z});
             return std::format("teleported to {:.1f} {:.1f} {:.1f}", *x, *y, *z);
         });
@@ -477,9 +499,32 @@ int main() {
                                name(player.state()), player.horizontalSpeed());
         });
         console.add("respawn", "return to the last checkpoint", [&](Args) -> CmdResult {
+            dropOut(false);
             player.respawn(checkpoint.current().pos);
             camera.face(checkpoint.current().yaw);
             return std::string("respawned");
+        });
+        console.add("vehicle", "vehicle - list this level's vehicles | vehicle <n> - teleport beside one", [&](Args a) -> CmdResult {
+            if (vehicles.size() == 0) return std::unexpected("no vehicles in this level");
+            if (a.empty()) {
+                std::string out;
+                for (std::size_t i = 0; i < vehicles.size(); ++i) {
+                    const glm::vec3 p = vehicles.at(i).position();
+                    out += std::format("{}{}: {} at {:.0f} {:.0f} {:.0f}", i ? " | " : "", i + 1,
+                                       vehicleTypeName(vehicles.at(i).type()), p.x, p.y, p.z);
+                }
+                return out;
+            }
+            const auto n = dev::parseInt(a[0]);
+            if (!n || *n < 1 || static_cast<std::size_t>(*n) > vehicles.size())
+                return std::unexpected(std::format("usage: vehicle <1-{}>", vehicles.size()));
+            const Vehicle& v = vehicles.at(static_cast<std::size_t>(*n - 1));
+            dropOut(false);
+            const glm::vec2 side = -v.right() * (v.spec().halfWidth + 1.6f);
+            player.respawn(v.position() + glm::vec3(side.x, 0.0f, side.y));
+            camera.face(v.yaw());
+            return std::format("beside the {}: press {} to get in", vehicleTypeName(v.type()),
+                               keyName(menu.settings().keys.key(Action::Grab)));
         });
         const auto doorError = [&](int id) {
             std::string ids;
@@ -579,12 +624,15 @@ int main() {
                 glm::vec2 d = input::consumeMouseDelta() * menu.settings().sensitivity;
                 if (menu.settings().invertY) d.y = -d.y;
                 camera.look(d);
+                if (vehicles.driving()) camera.setYaw(clampLookYaw(camera.yaw()));  // the head turns only so far
             }
             else                (void)input::consumeMouseDelta();
         },
         // Fixed 60 Hz tick.
         [&](double dt) {
-            const float fdt = static_cast<float>(dt) * dev.timeScale;
+            // A roadkill freezes the game for a moment: the tick runs at a fraction of its speed.
+            const float fdt = static_cast<float>(dt) * dev.timeScale * (hitStop > 0.0f ? 0.12f : 1.0f);
+            hitStop = std::max(0.0f, hitStop - static_cast<float>(dt));
 
             // Dev console / dev menu own the tick while open (sim frozen).
             if (!menu.active() || dev.consoleOpen || dev.menuOpen) {
@@ -731,6 +779,7 @@ int main() {
                 say("CHECKPOINT RELOADED");
             }
             if (alive && kPressed(Action::Respawn)) {
+                dropOut(false);
                 player.respawn(checkpoint.current().pos);
                 camera.face(checkpoint.current().yaw);
             }
@@ -752,10 +801,42 @@ int main() {
             Weapon* left   = (offhand && !interact.holding()) ? offhand.get() : nullptr;
             if (dev.infAmmo) { weapon.refill(); if (offhand) offhand->refill(); }
 
+            // E boards the vehicle in reach, or leaves the one being driven; the press is consumed so it
+            // is not also a grab. A staggered enemy in reach or a held item takes the press first.
+            bool grabPressed = alive && kPressed(Action::Grab);
+            if (grabPressed && vehicles.driving()) {
+                grabPressed = false;
+                const float vehicleYaw = vehicles.driven()->yaw();
+                const ExitOutcome out = vehicles.exit(world);
+                switch (out.result) {
+                    case ExitResult::Ok:
+                        camera.setYaw(camera.yaw() + vehicleYaw);
+                        player.respawn(out.feet);
+                        feel = CameraFeel{};
+                        audio::play(audio::Sfx::Slide, 0.6f, 0.0f, 0.8f);
+                        break;
+                    case ExitResult::TooFast:  say("SLOW DOWN TO GET OUT"); break;
+                    case ExitResult::Airborne: say("CANNOT GET OUT IN THE AIR"); break;
+                    case ExitResult::Blocked:  say("NO ROOM TO GET OUT HERE"); break;
+                }
+            } else if (grabPressed && enemies.heldIndex() < 0 && !interact.holding()) {
+                const glm::vec3 eyeNow = player.eyePosition(1.0f);
+                const glm::vec3 lookNow = camera.orientation({0.0f, 0.0f}) * glm::vec3(0.0f, 0.0f, -1.0f);
+                const int idx = enemies.findStaggered(eyeNow, lookNow) >= 0 ? -1 : vehicles.enterable(eyeNow, lookNow);
+                if (idx >= 0 && vehicles.enter(idx, eyeNow)) {
+                    grabPressed = false;
+                    camera.setYaw(camera.yaw() - vehicles.driven()->yaw());
+                    feel = CameraFeel{};
+                    audio::play(audio::Sfx::Pickup, 0.7f, 0.0f, 0.6f);
+                    trauma.add(0.1f);
+                }
+            }
+            const bool driving = vehicles.driving();
+
             // Listener follows the camera; world sounds are spatialised from it.
             {
-                const glm::quat lq = camera.orientation({0.0f, 0.0f});
-                listenerPos = player.eyePosition(1.0f);
+                const glm::quat lq = viewRot(1.0f);
+                listenerPos = driving ? vehicles.eye(1.0f) : player.eyePosition(1.0f);
                 audio::setListener(listenerPos, lq * glm::vec3(0.0f, 0.0f, -1.0f),
                                    lq * glm::vec3(1.0f, 0.0f, 0.0f));
             }
@@ -770,8 +851,23 @@ int main() {
             mi.jumpPressed   = kPressed(Action::Jump);
             mi.jumpHeld      = kDown(Action::Jump);
             if (!alive) mi = MoveInput{};  // death locks movement input
-            player.setNoclip(dev.noclip && alive);
-            player.tick(fdt, camera.yaw(), mi);
+            // Vehicles always move (a parked one brakes to a halt); the driver rides along, so the
+            // player is put on the seat each tick and enemies and trigger volumes see the driver.
+            {
+                VehicleInput vin;
+                vin.throttle  = mi.move.y;
+                vin.steer     = mi.move.x;
+                vin.handbrake = mi.jumpHeld;
+                vin.boost     = mi.sprint;
+                vehicles.tick(fdt, vin, world);
+            }
+            if (driving) {
+                player.setNoclip(false);
+                player.respawn(vehicles.driven()->driverFeet());
+            } else {
+                player.setNoclip(dev.noclip && alive);
+                player.tick(fdt, camera.yaw(), mi);
+            }
 
             // Aim includes the current recoil offset, so the crosshair and
             // bullets agree with what the camera shows.
@@ -790,7 +886,7 @@ int main() {
             // R reloads the right hand, or the left one when a left weapon is
             // equipped and Q is used; with only one weapon R is enough.
             trig.reload  = kPressed(Action::ReloadRight);
-            if (!alive) trig = TriggerInput{};
+            if (!alive || driving) trig = TriggerInput{};
 
             // While an object is held, left click swings it (like punching with
             // fists), so the right-hand weapon must not fire at the same time.
@@ -828,7 +924,7 @@ int main() {
                 lt.held    = input::mouseDown(GLFW_MOUSE_BUTTON_RIGHT);
                 lt.pressed = input::mousePressed(GLFW_MOUSE_BUTTON_RIGHT);
                 lt.reload  = kPressed(Action::ReloadLeft);
-                if (!alive) lt = TriggerInput{};
+                if (!alive || driving) lt = TriggerInput{};
                 fireHand(*left, lt, Hand::Left);
             }
             blind.update(fdt);
@@ -837,7 +933,7 @@ int main() {
             {
                 // Living enemies: E throws a held one, or grabs a staggered one in
                 // reach. Either consumes the press so Interact doesn't also react.
-                bool grabPress = alive && kPressed(Action::Grab);
+                bool grabPress = grabPressed;
                 if (grabPress && enemies.heldIndex() >= 0) {
                     enemies.throwHeld(aim.forward * 17.0f + glm::vec3(0.0f, 5.0f, 0.0f) +
                                       player.velocity() * 0.5f);
@@ -887,14 +983,26 @@ int main() {
                 if (ie.hit) hud.hitMarker(false);
             }
             combat.update(fdt);
+            if (driving) {
+                if (Vehicle* dv = vehicles.driven()) {
+                    const Vehicle::RamResult rr = dv->ram(combat, fdt);
+                    if (rr.hits > 0) {
+                        hitStop = std::max(hitStop, rr.hitStop);
+                        trauma.add(rr.trauma);
+                        feel.onFire(1.4f, -1.0f);
+                        audio::play(audio::Sfx::Impact, 1.0f, 0.0f, 0.7f);
+                    }
+                }
+            }
             // Applies damage to the player and fans it out to the feel systems.
             const auto hurt = [&](float amount, glm::vec3 from, bool blast) {
+                    if (const Vehicle* dv = vehicles.driven()) amount *= dv->spec().damageScale;  // armour
                     if (dev.god || !health.damage(amount, blast)) return;
                     const glm::vec3 rel   = from - player.position();
-                    const glm::vec3 right = camera.orientation({0.0f, 0.0f}) * glm::vec3(1.0f, 0.0f, 0.0f);
+                    const glm::vec3 right = viewRot(1.0f) * glm::vec3(1.0f, 0.0f, 0.0f);
                     const float     side  = glm::dot(rel, right) >= 0.0f ? 1.0f : -1.0f;
                     const float     k     = std::clamp(amount / 25.0f, 0.2f, 1.0f);
-                    if (float arc = 0.0f; attackAngle(player.position(), camera.yaw(), from, arc)) damageArcs.add(arc, k);
+                    if (float arc = 0.0f; attackAngle(player.position(), worldYaw(), from, arc)) damageArcs.add(arc, k);
                     trauma.add(0.25f + 0.5f * k);
                     feel.onDamage(k, side);
                     blind.add(0.08f + 0.2f * k);
@@ -950,7 +1058,7 @@ int main() {
                 if (e.kind == HitKind::Body || e.kind == HitKind::Head) hud.hitMarker(e.killed);
                 if (e.kind == HitKind::Explosion) {
                     const glm::vec3 body = player.position() + glm::vec3(0.0f, 0.9f, 0.0f);
-                    player.impulse(blastImpulse(e, body));
+                    if (!driving) player.impulse(blastImpulse(e, body));
                     const float d = glm::length(body - e.pos);
                     if (d < e.radius * 2.0f) {
                         const float k = 1.0f - d / (e.radius * 2.0f);
@@ -973,7 +1081,7 @@ int main() {
                         if (te.condition == TriggerCondition::SectorCleared) say("SECTOR CLEARED - DOOR OPEN");
                         break;
                     case TriggerAction::Checkpoint:
-                        checkpoint.reached(te.point, camera.yaw());
+                        checkpoint.reached(te.point, worldYaw());
                         say(writeSlot(1) ? "CHECKPOINT SAVED" : "CHECKPOINT");
                         break;
                     case TriggerAction::Complete:
@@ -988,7 +1096,9 @@ int main() {
                         portal = {te.target, te.targetSpawn};  // acted on after the loop: it replaces the level
                         break;
                     case TriggerAction::Respawn:
-                        // A hazard (freezing sea): back to the last checkpoint, keeping health and the level state.
+                        // A hazard (freezing sea): back to the last checkpoint, keeping health and the level
+                        // state. A vehicle in the water goes back to where it was parked.
+                        dropOut(true);
                         player.respawn(checkpoint.current().pos);
                         camera.face(checkpoint.current().yaw);
                         trauma.add(0.6f);
@@ -1056,7 +1166,8 @@ int main() {
             hud.update(fdt);
 
             // Movement feeds the camera feedback system.
-            const MoveEvents& ev = player.events();
+            static const MoveEvents kNoMoveEvents{};
+            const MoveEvents& ev = driving ? kNoMoveEvents : player.events();
             promptEvents.jump    = ev.jumped || ev.wallJumped;
             promptEvents.slide   = ev.slideStarted;
             promptEvents.vault   = ev.vaultStarted;
@@ -1073,14 +1184,42 @@ int main() {
             if (ev.wallRunStarted)    trauma.add(0.12f);
             if (ev.wallJumped)        trauma.add(0.20f);
             if (ev.jumped)            trauma.add(0.04f);
-            feel.tick(fdt, {player.velocity(), camera.yaw(), player.state(),
-                            player.grounded(), ev});
-            if (feel.footstep() && player.grounded())
-                audio::play(audio::Sfx::Footstep, 0.45f, 0.0f, 0.9f + 0.2f * gameplayRng.uniform());
+            if (!driving) {
+                feel.tick(fdt, {player.velocity(), camera.yaw(), player.state(),
+                                player.grounded(), ev});
+                if (feel.footstep() && player.grounded())
+                    audio::play(audio::Sfx::Footstep, 0.45f, 0.0f, 0.9f + 0.2f * gameplayRng.uniform());
+            }
 
-            // Speed-driven FOV kick, smoothed in the tick and interpolated on render.
-            const float speedT    = std::clamp((player.horizontalSpeed() - 6.0f) / 10.0f, 0.0f, 1.0f);
-            const float fovTarget = menu.settings().fov + kFovKick * menu.settings().fovKick * speedT;
+            // Speed-driven FOV kick, smoothed in the tick and interpolated on render. In a vehicle it
+            // grows from 45% of the top speed to the boost speed, with a little extra while boosting.
+            float speedT = std::clamp((player.horizontalSpeed() - 6.0f) / 10.0f, 0.0f, 1.0f);
+            float extraKick = 0.0f;
+            if (const Vehicle* dv = vehicles.driven()) {
+                const float lo = 0.45f * dv->topSpeed();
+                speedT    = std::clamp((dv->speed() - lo) / std::max(dv->boostTopSpeed() - lo, 1.0f), 0.0f, 1.0f);
+                extraKick = dv->boosting() ? 6.0f : 0.0f;
+
+                // Engine and surface vibration: a low rumble that grows with speed, and is rougher
+                // when boosting or on snow. Brought up to a level rather than piled on every tick.
+                const float s01 = std::clamp(dv->speed() / dv->boostTopSpeed(), 0.0f, 1.0f);
+                float vib = dv->grounded() ? 0.04f + 0.20f * s01 : 0.0f;
+                if (dv->boosting()) vib += 0.12f;
+                if (dv->surfaceMaterial() == Material::SnowPacked) vib += 0.05f * s01;
+                if (trauma.trauma() < vib) trauma.add(std::min(vib - trauma.trauma(), 0.03f));
+
+                const VehicleEvents& ve = dv->events();
+                if (ve.landImpact > 4.0f) {
+                    audio::play(audio::Sfx::Land, std::clamp(ve.landImpact / 14.0f, 0.4f, 1.2f), 0.0f, 0.7f);
+                    trauma.add(std::clamp(ve.landImpact / 30.0f, 0.1f, 0.6f));
+                }
+                if (ve.crashImpact > 0.0f) {
+                    audio::play(audio::Sfx::Impact, std::clamp(ve.crashImpact / 12.0f, 0.4f, 1.0f), 0.0f, 0.6f);
+                    trauma.add(std::clamp(ve.crashImpact / 25.0f, 0.15f, 0.7f));
+                }
+                if (ve.boostStarted) audio::play(audio::Sfx::Slide, 0.8f, 0.0f, 1.5f);
+            }
+            const float fovTarget = menu.settings().fov + (kFovKick * speedT + extraKick) * menu.settings().fovKick;
             fovPrev = fovCur;
             fovCur += (fovTarget - fovCur) * (1.0f - std::exp(-6.0f * fdt));
 
@@ -1121,10 +1260,13 @@ int main() {
             shakeOff.rotation    += fo.rotation;
             shakeOff.translation *= menu.settings().shake;
             shakeOff.rotation    *= menu.settings().shake;
-            const glm::vec2 recoilSum = weapon.recoil().offset(a) +
-                                        (left ? left->recoil().offset(a) : glm::vec2(0.0f));
-            const glm::mat4 view = camera.view(player.eyePosition(a), shakeOff,
-                                               player.cameraRoll(a), recoilSum);
+            const Vehicle* drv = vehicles.driven();
+            const glm::vec2 recoilSum = drv ? glm::vec2(0.0f)
+                                            : weapon.recoil().offset(a) + (left ? left->recoil().offset(a) : glm::vec2(0.0f));
+            // In a vehicle the view rides on its heading, pitch and roll; the camera's own angles are relative to it.
+            const glm::vec3 eyeP = drv ? vehicles.eye(a) : player.eyePosition(a);
+            const glm::mat4 view = camera.view(eyeP, shakeOff, drv ? 0.0f : player.cameraRoll(a), recoilSum,
+                                               drv ? drv->orientation(a) : glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
             const glm::mat4 proj = camera.projection(renderer::aspect());
 
             renderer::SceneParams sp;
@@ -1137,8 +1279,10 @@ int main() {
             sp.flash = blind.sample(a);
             {
                 static const MovementConfig moveCfg{};  // the player runs on the defaults
-                sp.fx = computePostFx(player.horizontalSpeed(), moveCfg.sprintSpeed, moveCfg.maxSpeed, sp.shake,
-                                      health.health, sp.time);
+                // The speed lines start 10% above a vehicle's plain top speed, so they show when it boosts.
+                sp.fx = drv ? computePostFx(drv->speed(), drv->topSpeed(), drv->boostTopSpeed(), sp.shake, health.health, sp.time)
+                            : computePostFx(player.horizontalSpeed(), moveCfg.sprintSpeed, moveCfg.maxSpeed, sp.shake,
+                                            health.health, sp.time);
             }
 
             boxes.clear();
@@ -1150,11 +1294,12 @@ int main() {
             playerPose.speed    = player.horizontalSpeed();
             playerPose.state    = player.state();
             playerPose.hideHead = true;  // prevent camera clipping inside head
-            gfx::buildPlayerBodyBoxes(playerPose, boxes);
+            if (!drv) gfx::buildPlayerBodyBoxes(playerPose, boxes);
+            vehicles.collect(a, boxes);
 
             combat.collect(a, boxes);
             effects.collect(a, boxes);
-            effects.collectDecals(player.eyePosition(a), boxes);
+            effects.collectDecals(eyeP, boxes);
             interact.collect(a, boxes);
 
             // Doors are dynamic boxes: drawn only while closed (solid).
@@ -1170,7 +1315,6 @@ int main() {
             // Room lights: the nearest few of the level's fixtures (kMaxLights is
             // 8 and muzzle/explosion lights need headroom).
             {
-                const glm::vec3 eyeP = player.eyePosition(a);
                 const auto wl = world.lights();
                 const LightSelection sel = selectLights(wl, eyeP, 4, 40.0f, lightPick);
                 for (const std::size_t i : lightPick) lights.push_back({wl[i].pos, wl[i].color, wl[i].radius});
@@ -1185,14 +1329,19 @@ int main() {
             };
             flashLight(weapon, Hand::Right);
             if (left) flashLight(*left, Hand::Left);
+            if (const auto hl = vehicles.headlight(a)) lights.push_back(*hl);
             combat.collectLights(a, lights);
             effects.collectLights(a, lights);
             sp.lights = lights;
 
             viewBoxes.clear();
-            buildViewmodel(weapon, a, viewBoxes, Hand::Right, left != nullptr);
-            if (left) buildViewmodel(*left, a, viewBoxes, Hand::Left, true);
-            interact.buildHeld(a, viewBoxes);
+            if (drv) {
+                vehicles.buildCockpit(a, camera.orientation({0.0f, 0.0f}), viewBoxes);
+            } else {
+                buildViewmodel(weapon, a, viewBoxes, Hand::Right, left != nullptr);
+                if (left) buildViewmodel(*left, a, viewBoxes, Hand::Left, true);
+                interact.buildHeld(a, viewBoxes);
+            }
             const auto tCollected = Clock::now();
             if (menu.atMainMenu()) renderer::drawMenuBackground(sp.time);  // skip the 3D pass entirely
             else                   renderer::renderScene(sp, boxes, viewBoxes);
@@ -1200,7 +1349,7 @@ int main() {
 
             overlay.clear();
             if (!menu.active()) {
-                hud.build(weapon, left, effects, proj * view, renderer::aspect(), overlay);
+                hud.build(weapon, left, effects, proj * view, renderer::aspect(), overlay, drv == nullptr);
                 const std::string_view grabKey = keyName(menu.settings().keys.key(Action::Grab));
                 const bool holdingEnemy = enemies.heldIndex() >= 0;
                 const bool staggeredInReach =
@@ -1214,13 +1363,27 @@ int main() {
                         shieldMax = held->maxHp;
                     }
                 if (!health.dead) {
-                    Hud::seize(seizeHud(holdingEnemy, staggeredInReach, shieldHp, shieldMax, heldSeconds), grabKey,
-                               renderer::aspect(), overlay);
-                    if (!holdingEnemy && !staggeredInReach && !interact.holding() && interact.canGrab())
-                        Hud::prompt(grabKey, "GRAB", renderer::aspect(), overlay);
-                    Hud::momentum(momentumGauge(player.horizontalSpeed()), renderer::aspect(), overlay);
+                    // A vehicle in reach (or the one being driven) takes the prompt slot from the grab prompt.
+                    VehicleHud vh;
+                    if (drv) {
+                        vh = vehicleHud(true, false, drv->type(), drv->speed(), drv->topSpeed(), drv->boostTopSpeed(),
+                                        drv->boost01(), drv->boosting(), drv->boostLocked());
+                    } else if (!holdingEnemy && !staggeredInReach && !interact.holding()) {
+                        const glm::vec3 look = camera.orientation({0.0f, 0.0f}) * glm::vec3(0.0f, 0.0f, -1.0f);
+                        if (const int vi = vehicles.enterable(player.eyePosition(1.0f), look); vi >= 0)
+                            vh = vehicleHud(false, true, vehicles.at(static_cast<std::size_t>(vi)).type(), 0.0f, 0.0f, 1.0f, 0.0f, false, false);
+                    }
+                    if (!drv) {
+                        Hud::seize(seizeHud(holdingEnemy, staggeredInReach, shieldHp, shieldMax, heldSeconds), grabKey,
+                                   renderer::aspect(), overlay);
+                        if (!holdingEnemy && !staggeredInReach && !interact.holding() && interact.canGrab() &&
+                            vh.state == VehicleHudState::None)
+                            Hud::prompt(grabKey, "GRAB", renderer::aspect(), overlay);
+                        Hud::momentum(momentumGauge(player.horizontalSpeed()), renderer::aspect(), overlay);
+                    }
+                    Hud::vehicle(vh, grabKey, renderer::aspect(), overlay);
                     Hud::damageArcs(damageArcs.arcs(), renderer::aspect(), overlay);
-                    Hud::crosshairWarning(crosshairWarning(health.health, sp.time), renderer::aspect(), overlay);
+                    if (!drv) Hud::crosshairWarning(crosshairWarning(health.health, sp.time), renderer::aspect(), overlay);
                 }
                 if (!health.dead && !levelComplete && prompts.active())
                     Hud::tutorial(prompts.text(), prompts.alpha(), renderer::aspect(), overlay);

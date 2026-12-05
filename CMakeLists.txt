@@ -60,6 +60,7 @@ add_executable(Carnage
     src/game/LevelAudit.cpp
     src/game/SaveSystem.cpp
     src/game/HudState.cpp
+    src/game/Vehicle.cpp
     src/game/Enemy.cpp
     src/ui/Text.cpp
     src/ui/Menu.cpp
@@ -74,6 +75,29 @@ target_include_directories(Carnage PRIVATE src)
 target_include_directories(Carnage SYSTEM PRIVATE third_party)
 target_compile_definitions(Carnage PRIVATE CARNAGE_ASSET_DIR="${CMAKE_SOURCE_DIR}/assets")
 target_link_libraries(Carnage PRIVATE glfw glm::glm glad_gl_core_46)
+
+# Copy legal files next to the built Carnage binary on every build
+add_custom_command(TARGET Carnage POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_SOURCE_DIR}/EULA.txt"
+        "$<TARGET_FILE_DIR:Carnage>/EULA.txt"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_SOURCE_DIR}/THIRD_PARTY_LICENSES.txt"
+        "$<TARGET_FILE_DIR:Carnage>/THIRD_PARTY_LICENSES.txt"
+    COMMENT "Copying EULA.txt and THIRD_PARTY_LICENSES.txt to build output"
+)
+
+# Install rules for clean distribution packages (cmake --install build --prefix dist)
+install(TARGETS Carnage RUNTIME DESTINATION .)
+install(FILES
+    "${CMAKE_SOURCE_DIR}/EULA.txt"
+    "${CMAKE_SOURCE_DIR}/THIRD_PARTY_LICENSES.txt"
+    DESTINATION .
+)
+install(DIRECTORY "${CMAKE_SOURCE_DIR}/assets" DESTINATION .)
+if(EXISTS "${CMAKE_SOURCE_DIR}/sdk")
+    install(DIRECTORY "${CMAKE_SOURCE_DIR}/sdk" DESTINATION .)
+endif()
 
 if(MSVC)
     target_compile_options(Carnage PRIVATE /W4 /permissive-)
@@ -114,6 +138,7 @@ if(CARNAGE_BUILD_TESTS)
         tests/test_island.cpp
         tests/test_save_system.cpp
         tests/test_hud.cpp
+        tests/test_vehicle.cpp
         src/game/World.cpp
         src/game/Movement.cpp
         src/game/Camera.cpp
@@ -127,6 +152,9 @@ if(CARNAGE_BUILD_TESTS)
         src/game/LevelAudit.cpp
         src/game/SaveSystem.cpp
         src/game/HudState.cpp
+        src/game/Vehicle.cpp
+        src/game/Hud.cpp
+        src/game/Effects.cpp
         src/game/Enemy.cpp
         src/core/Log.cpp
         src/gfx/ProcTextures.cpp

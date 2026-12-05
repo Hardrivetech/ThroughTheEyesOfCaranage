@@ -551,6 +551,12 @@ pickup kind=bat pos=-14,0.08,-870 yaw=0.8
 pickup kind=barrel pos=299,0.45,-600
 pickup kind=pipe pos=8,0.08,-600 yaw=0.9
 
+# ---- Vehicles: parked on the road (top 0.02). A snowcat where you arrive, a Syndicate jeep at the end of the harbour spur,
+# a snowcat on the relay tower's approach. E gets in. Each sits clear of the shoulders' cover and the lamp posts (x = 6..7). ----
+vehicle type=snowcat pos=-2.5,0.02,30 yaw=0
+vehicle type=syndicate_jeep pos=330,0.02,-300 yaw=270
+vehicle type=snowcat pos=-60,0.02,-1000 yaw=90
+
 # ---- The beach: arrival, a prompt, checkpoints, and the gate back to the hub ----
 block min=-3.8,92 max=-3,93 top=4.2 color=0.3,2.4,3 mat=portal
 block min=3,92 max=3.8,93 top=4.2 color=0.3,2.4,3 mat=portal
