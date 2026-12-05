@@ -1,0 +1,41 @@
+THROUGH THE EYES OF CARNAGE — END USER LICENSE AGREEMENT (EULA)
+Version 1.0 | Copyright (c) 2026 Hardrive Technologies / Drive-By Studios
+
+IMPORTANT: PLEASE READ THIS AGREEMENT CAREFULLY BEFORE INSTALLING OR PLAYING
+"THROUGH THE EYES OF CARNAGE" ("THE GAME"). BY INSTALLING OR RUNNING THE GAME,
+YOU AGREE TO BE BOUND BY THE TERMS OF THIS EULA.
+
+1. GRANT OF LICENSE
+Hardrive Technologies / Drive-By Studios ("Licensor") grants you a personal,
+non-exclusive, non-transferable, revocable license to install and run the Game
+on compatible hardware for your personal, non-commercial entertainment.
+
+2. RESTRICTIONS
+Except as expressly permitted under Section 3 (User-Generated Mods) or applicable
+law, you may not:
+(a) Sell, rent, lease, sublicense, or commercially distribute the Game or any
+    extracted Game assets (including models, textures, levels, or audio);
+(b) Decompile, disassemble, or reverse engineer the Game executable or engine;
+(c) Extract, rip, or redistribute the original soundtrack composed by Byt3TuneZ
+    as standalone audio files.
+
+3. STREAMING, CONTENT CREATION & COMMUNITY MODDING
+(a) Video & Streaming: You are permitted to capture, stream, and monetize
+    gameplay footage on platforms such as YouTube, Twitch, and social media,
+    provided your content uses in-game audio organically and does not serve as
+    a standalone music stream of the Byt3TuneZ soundtrack.
+(b) User-Generated Mods: You may create, share, and distribute free custom levels
+    (.lvl), briefings (.brf), textures, and modifications using the MIT-licensed
+    Modding SDK (`sdk/`). Mods must not contain commercial or proprietary assets
+    extracted from the Game for standalone distribution, and must require a
+    legitimate copy of the Game to play.
+
+4. INTELLECTUAL PROPERTY
+All title, ownership rights, and intellectual property rights in and to the Game,
+its C++ engine, characters, Kodiak Island setting, and Byt3TuneZ soundtrack remain
+the sole property of Licensor and its respective contributors.
+
+5. DISCLAIMER OF WARRANTY & LIMITATION OF LIABILITY
+THE GAME IS PROVIDED "AS IS" WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED.
+IN NO EVENT SHALL LICENSOR BE LIABLE FOR ANY INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES ARISING OUT OF THE USE OR INABILITY TO USE THE GAME.
