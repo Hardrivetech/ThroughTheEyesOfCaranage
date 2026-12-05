@@ -82,16 +82,16 @@ add_custom_command(TARGET Carnage POST_BUILD
         "${CMAKE_SOURCE_DIR}/EULA.txt"
         "$<TARGET_FILE_DIR:Carnage>/EULA.txt"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${CMAKE_SOURCE_DIR}/THIRD_PARTY_LICENSES.txt"
-        "$<TARGET_FILE_DIR:Carnage>/THIRD_PARTY_LICENSES.txt"
-    COMMENT "Copying EULA.txt and THIRD_PARTY_LICENSES.txt to build output"
+        "${CMAKE_SOURCE_DIR}/third_party_licenses.txt"
+        "$<TARGET_FILE_DIR:Carnage>/third_party_licenses.txt"
+    COMMENT "Copying EULA.txt and third_party_licenses.txt to build output"
 )
 
 # Install rules for clean distribution packages (cmake --install build --prefix dist)
 install(TARGETS Carnage RUNTIME DESTINATION .)
 install(FILES
     "${CMAKE_SOURCE_DIR}/EULA.txt"
-    "${CMAKE_SOURCE_DIR}/THIRD_PARTY_LICENSES.txt"
+    "${CMAKE_SOURCE_DIR}/third_party_licenses.txt"
     DESTINATION .
 )
 install(DIRECTORY "${CMAKE_SOURCE_DIR}/assets" DESTINATION .)

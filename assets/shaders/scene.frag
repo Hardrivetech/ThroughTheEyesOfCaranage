@@ -5,6 +5,7 @@ in vec3     vWorld;
 in vec3     vNormal;
 in vec3     vColor;
 in vec3     vNoise;
+flat in float vLocal;   // 1: vNoise is in the object's own frame (see scene.vert), 0: it is the world position
 flat in int vMat;
 
 out vec4 fragColor;
@@ -413,8 +414,30 @@ void main() {
     } else if (vMat == M_PORTAL) {
         color = portalColor(vWorld, N, V, vColor);
     } else {
-        Surface s = surfaceFor(vMat, vNoise, N, vColor);
-        if (uSnow > 0.0 && isWeathered(vMat)) applySnow(s, vNoise, N);
+        // A moving object is shaded in its own frame so its textures do not slide as it moves or turns.
+        // The rotation from that frame to the world is read off the screen-space derivatives of the
+        // two positions (a flat face gives two vectors known in both frames, plus its normal).
+        vec3  pS = vNoise;
+        vec3  nS = N;
+        mat3  toWorld = mat3(1.0);
+        if (vLocal > 0.5) {
+            vec3 dwx = dFdx(vWorld), dwy = dFdy(vWorld);
+            vec3 dox = dFdx(vNoise), doy = dFdy(vNoise);
+            vec3 nw = cross(dwx, dwy), no = cross(dox, doy);
+            if (dot(dwx, dwx) > 1e-14 && dot(dox, dox) > 1e-14 && dot(nw, nw) > 1e-20 && dot(no, no) > 1e-20) {
+                vec3 tw = normalize(dwx), to = normalize(dox);
+                nw = normalize(nw); no = normalize(no);
+                mat3 W = mat3(tw, cross(nw, tw), nw);
+                mat3 O = mat3(to, cross(no, to), no);
+                toWorld = W * transpose(O);
+                nS = transpose(toWorld) * N;
+            } else {
+                pS = vWorld;
+            }
+        }
+        Surface s = surfaceFor(vMat, pS, nS, vColor);
+        s.n = normalize(toWorld * s.n);
+        if (uSnow > 0.0 && isWeathered(vMat)) applySnow(s, pS, N);
         color = shade(s, vWorld, V);
     }
 

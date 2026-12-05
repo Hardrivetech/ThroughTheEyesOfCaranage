@@ -253,4 +253,4 @@ The aggressive industrial death metal and cybergrind soundtrack is composed and 
 
 - **Core Engine, Game Code, Levels, Briefings & Soundtrack (Byt3TuneZ):** Proprietary — **All Rights Reserved** (see [`LICENSE`](LICENSE)). Unauthorized copying, commercial redistribution, or asset extraction is prohibited.
 - **Modding SDK (`sdk/` & Modding Templates):** Licensed under the **MIT License** (see [`sdk/LICENSE`](sdk/LICENSE)), allowing players and creators to build, modify, and share community mods and custom configurations.
-- **Third-Party Libraries:** Open-source attributions are listed in [`THIRD_PARTY_LICENSES.txt`](THIRD_PARTY_LICENSES.txt).
+- **Third-Party Libraries:** Open-source attributions are listed in [`third_party_licenses.txt`](third_party_licenses.txt).

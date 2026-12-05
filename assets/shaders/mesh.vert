@@ -14,6 +14,7 @@ out vec3     vWorld;
 out vec3     vNormal;
 out vec3     vColor;
 out vec3     vNoise;
+flat out float vLocal;
 flat out int vMat;
 
 void main() {
@@ -22,6 +23,7 @@ void main() {
     vNormal = uNormalMat * aNormal;
     vColor  = uColor;
     vNoise  = w.xyz;
+    vLocal  = 0.0;
     vMat    = uMaterial;
     gl_Position = uViewProj * w;
 }

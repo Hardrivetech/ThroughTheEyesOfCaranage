@@ -1350,7 +1350,7 @@ int main() {
             overlay.clear();
             if (!menu.active()) {
                 hud.build(weapon, left, effects, proj * view, renderer::aspect(), overlay, drv == nullptr);
-                const std::string_view grabKey = keyName(menu.settings().keys.key(Action::Grab));
+                const std::string grabKey = keyName(menu.settings().keys.key(Action::Grab));  // a string, not a view: keyName returns a temporary
                 const bool holdingEnemy = enemies.heldIndex() >= 0;
                 const bool staggeredInReach =
                     !holdingEnemy && !interact.holding() &&

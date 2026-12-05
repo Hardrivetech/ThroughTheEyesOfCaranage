@@ -54,6 +54,7 @@ struct SceneVertex {
     glm::vec3 normal;
     glm::vec3 color;
     float     material;
+    glm::vec4 obj;       // where the surface pattern is sampled: xyz, and w = 1 when it is the object's own frame
 };
 
 void setSceneVertexFormat() {
@@ -69,6 +70,9 @@ void setSceneVertexFormat() {
     glEnableVertexAttribArray(3);
     glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(SceneVertex),
                           reinterpret_cast<void*>(offsetof(SceneVertex, material)));
+    glEnableVertexAttribArray(4);
+    glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, sizeof(SceneVertex),
+                          reinterpret_cast<void*>(offsetof(SceneVertex, obj)));
 }
 
 float materialId(Material m) { return static_cast<float>(static_cast<int>(m)); }
@@ -267,10 +271,18 @@ void appendBox(const DrawBox& b) {
             const glm::vec3 centre = b.center + n * he[a];
             const glm::vec3 du     = b.axes[u] * he[u];
             const glm::vec3 dv     = b.axes[v] * he[v];
-            g_dynVerts.push_back({centre - du - dv, n, b.color, m});
-            g_dynVerts.push_back({centre + du - dv, n, b.color, m});
-            g_dynVerts.push_back({centre + du + dv, n, b.color, m});
-            g_dynVerts.push_back({centre - du + dv, n, b.color, m});
+            // The same corners in the box's own frame, for patterns that must not slide as it moves.
+            const auto local = [&](float su, float sv) {
+                glm::vec3 l(0.0f);
+                l[a] = s * he[a];
+                l[u] = su * he[u];
+                l[v] = sv * he[v];
+                return glm::vec4(l, 1.0f);
+            };
+            g_dynVerts.push_back({centre - du - dv, n, b.color, m, local(-1.0f, -1.0f)});
+            g_dynVerts.push_back({centre + du - dv, n, b.color, m, local(1.0f, -1.0f)});
+            g_dynVerts.push_back({centre + du + dv, n, b.color, m, local(1.0f, 1.0f)});
+            g_dynVerts.push_back({centre - du + dv, n, b.color, m, local(-1.0f, 1.0f)});
         }
     }
 }
@@ -606,7 +618,7 @@ bool uploadWorld(const World& world) {
             if (glm::dot(n, fc - centre) < 0.0f) n = -n;
 
             const GLuint base = static_cast<GLuint>(verts.size());
-            for (int k = 0; k < 4; ++k) verts.push_back({corner[f[k]], n, b.color, m});
+            for (int k = 0; k < 4; ++k) verts.push_back({corner[f[k]], n, b.color, m, glm::vec4(corner[f[k]], 0.0f)});
             for (GLuint k : {0u, 1u, 2u, 2u, 3u, 0u}) idx.push_back(base + k);
         }
     }
@@ -704,7 +716,6 @@ void renderScene(const SceneParams& p, std::span<const DrawBox> boxes,
     setLighting(g_scene, eye, sun, env, p.lights, p.time);
     g_scene.set("uViewProj", viewProj);
     g_scene.set("uModel", glm::mat4(1.0f));
-    g_scene.set("uObjectNoise", 0);
     drawLevel();
     drawBoxRange(batch.total);
 
@@ -729,10 +740,8 @@ void renderScene(const SceneParams& p, std::span<const DrawBox> boxes,
         g_scene.use();
         g_scene.set("uViewProj", p.viewmodelProjection * p.view);
         g_scene.set("uModel", invView);
-        g_scene.set("uObjectNoise", 1);
         g_scene.set("uSnow", 0.0f);  // no snow settles on the weapons in your hands
         drawBoxRange(vm.total);
-        g_scene.set("uObjectNoise", 0);
         g_scene.set("uModel", glm::mat4(1.0f));
     }
 
