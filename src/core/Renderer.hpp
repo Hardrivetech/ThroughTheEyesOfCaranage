@@ -61,6 +61,7 @@ struct SceneParams {
     std::span<const PointLight> lights;  // first 8 are used
     Environment env;                     // fog, shadow reach and snow (sanitized before use)
     PostFx      fx;                      // speed lines and crimson vignette strength, 0..1
+    ClearedGates clearedGates;           // finished mission gates: their frames are tinted (count 0 = none)
 };
 
 // Renders the whole 3D frame: sun shadow pass, HDR sky + level + props +

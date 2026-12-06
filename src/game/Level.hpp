@@ -27,6 +27,10 @@ namespace carnage {
 //
 //   level   name=<id> [next_level=<id> [next_spawn=<name>]] [transition_type=menu|level] [briefing=<id>]
 //   spawn   pos=x,y,z [yaw=<degrees>] [name=<id>]
+//           Two names are special to the helicopter pickup that ends a mission: `pickup` is the open spot where the scene plays
+//           (the player stands there facing `yaw`; the helicopter lands 14 m ahead; keep 6 m of bare ground around that), and
+//           `rescue_0`, `rescue_1` ... is a route for Vance on foot from the way in to the room where the mission ends
+//           (an indoor level with a `pickup` yard outside plays the rescue: she comes in, grabs the player, pulls them out).
 //   environment [visibility=<m>] [far=<m>] [shadow=<m>] [snow=0..1] [ambience=indoor|outdoor]
 //               [fog=r,g,b]   the horizon / distance-haze colour, each 0..1 (default 0.62,0.42,0.34, the dusty tan)
 //   include path=levels/pois/<file>.lvl [offset=x,y,z] [yaw=0|90|180|270] [prefix=<id>]

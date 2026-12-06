@@ -676,6 +676,36 @@ TEST_CASE("completing a level records the mission, autosaves, plays the pickup c
     CHECK(d.completedLevels == std::vector<std::string>{kFirst});
 }
 
+TEST_CASE("the cleared-gate boxes are a fixed buffer: at most eight, the rest left out, nothing for a level with no gates", "[session][gate][cleared]") {
+    Sandbox sb("gate_cap");
+    std::string many = "level name=many\nspawn pos=0,0,0\nblock min=-100,-100 max=100,100 top=0\n";
+    for (int i = 0; i < 10; ++i)
+        many += "trigger when=enter min=" + std::to_string(i * 4) + ",-1,0 max=" + std::to_string(i * 4 + 2) + ",3,2 do=portal level=g" + std::to_string(i) + "\n";
+    sb.level("many", many);
+    sb.level("none", "level name=none\nspawn pos=0,0,0\nblock min=-10,-10 max=10,10 top=0\n");
+    SessionConfig cfg = sb.config();
+    cfg.firstLevel = "many";
+    GameSession s{cfg};
+    started(s);
+    REQUIRE(s.gateCount() == 10);
+    CHECK(s.clearedGates().count == 0);
+    for (int i = 0; i < 10; ++i) s.progress.complete("g" + std::to_string(i));
+    const ClearedGates g = s.clearedGates();
+    CHECK(g.count == kMaxClearedGates);                // eight boxes, the first eight gates in file order
+    CHECK(kMaxClearedGates == 8);
+    for (int i = 0; i < g.count; ++i) {
+        CHECK(g.min[i].x == Approx(static_cast<float>(i * 4) - GameSession::kGateFrameMargin));
+        CHECK(g.max[i].x == Approx(static_cast<float>(i * 4 + 2) + GameSession::kGateFrameMargin));
+        CHECK(g.min[i].y < g.max[i].y);
+    }
+    CHECK(s.gateCleared(9));                            // the query itself is not capped
+    // A level with no gates has none, whatever the progress says.
+    REQUIRE(s.switchLevel("none"));
+    CHECK(s.gateCount() == 0);
+    CHECK(s.clearedGates().count == 0);
+    CHECK_FALSE(s.gateCleared(0));
+}
+
 TEST_CASE("completing a level while driving puts the player on foot for the helicopter pickup", "[session][extraction]") {
     Sandbox sb("complete_driving");
     GameSession s{sb.config()};

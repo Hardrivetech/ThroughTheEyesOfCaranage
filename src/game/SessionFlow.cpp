@@ -247,6 +247,35 @@ GameSession::GateView GameSession::gateInView(const glm::vec3& eye, const glm::v
     return g;
 }
 
+std::size_t GameSession::gateCount() const {
+    std::size_t n = 0;
+    for (const TriggerVolume& t : triggers.volumes()) n += t.action == TriggerAction::Portal;
+    return n;
+}
+
+bool GameSession::gateCleared(std::size_t i) const {
+    std::size_t k = 0;
+    for (const TriggerVolume& t : triggers.volumes()) {
+        if (t.action != TriggerAction::Portal) continue;
+        if (k++ == i) return isCleared(t.target);
+    }
+    return false;
+}
+
+ClearedGates GameSession::clearedGates() const {
+    ClearedGates g;
+    if (progress.ids().empty()) return g;   // the common case: nothing finished, nothing to look at
+    const glm::vec3 grow{kGateFrameMargin, 1.0f, kGateFrameMargin};
+    for (const TriggerVolume& t : triggers.volumes()) {
+        if (t.action != TriggerAction::Portal || !isCleared(t.target)) continue;
+        if (g.count >= kMaxClearedGates) break;
+        g.min[g.count] = t.min - grow;
+        g.max[g.count] = t.max + grow + glm::vec3(0.0f, 2.0f, 0.0f);   // frames stand above the volume
+        ++g.count;
+    }
+    return g;
+}
+
 // ---- menu actions ------------------------------------------------------------------------------
 
 MenuOutcome GameSession::handleMenuAction(ui::MenuAction action, bool fromMainMenu) {
@@ -375,9 +404,30 @@ CompletionStep GameSession::updateCompletion(float dt, bool skip) {
         setup.playerFeet = player.position();
         setup.eyeHeight  = player.eyePosition(1.0f).y - player.position().y;
         setup.yaw        = viewYaw;
-        const glm::vec3 landing = player.position() - glm::vec3(std::sin(viewYaw), 0.0f, std::cos(viewYaw)) * kExtractionLandDistance;
-        const auto ground = world().ground({landing.x, landing.z}, player.position().y + 2.0f);
-        setup.landingY = ground ? ground->height : player.position().y;
+        // A level can name the spot: `spawn name=pickup pos=... yaw=...` is where the scene plays out (the player
+        // stands there, facing the way the spawn faces, and the helicopter lands ahead of them), so the helicopter
+        // comes down on open ground whatever the level looks like where the player finished it. The world is
+        // frozen while it plays, so nothing is seen to move. Without it the scene plays where the player stands.
+        if (level().hasSpawn(kPickupSpawn)) {
+            const SpawnPoint sp = level().spawnPoint(kPickupSpawn);
+            setup.playerFeet = sp.pos;
+            setup.yaw        = sp.yaw;
+        }
+        // The rescue variant: Vance comes in along the level's route, `rescue_0` first. The stage above (the `pickup`
+        // spawn) is then the yard where the helicopter waits, and the room is where the player stands now.
+        if (level().hasSpawn(std::string(kRescueSpawnPrefix) + "0") && level().hasSpawn(kPickupSpawn)) {
+            setup.rescue   = true;
+            setup.roomFeet = player.position();
+            setup.roomYaw  = viewYaw;
+            for (int i = 0; i < kExtractionPathPoints; ++i) {
+                const std::string name = std::string(kRescueSpawnPrefix) + std::to_string(i);
+                if (!level().hasSpawn(name)) break;
+                setup.path[setup.pathCount++] = level().spawnPoint(name).pos;
+            }
+        }
+        const glm::vec3 landing = setup.playerFeet - glm::vec3(std::sin(setup.yaw), 0.0f, std::cos(setup.yaw)) * kExtractionLandDistance;
+        const auto ground = world().ground({landing.x, landing.z}, setup.playerFeet.y + 2.0f);
+        setup.landingY = ground ? ground->height : setup.playerFeet.y;
         extraction.start(setup);
     }
     if (extraction.active()) {

@@ -322,19 +322,22 @@ void Combat::collect(float alpha, std::vector<DrawBox>& out) const {
         if (!t.alive()) continue;
         const glm::vec3 c = glm::mix(t.prevCenter, t.center, alpha);
 
-        const float fullH = 2.0f * t.half.y;
+        // The hit box is `half`; a Target can be drawn larger (drawScale, about its feet) without changing a hit.
+        const glm::vec3 half = t.half * t.drawScale;
+        const float fullH = 2.0f * half.y;
         const float headH = fullH * t.headFraction;
         const float bodyH = fullH - headH;
+        const float baseY = c.y - t.half.y;   // the feet
 
         const float     health = t.hp / t.maxHp;
         const glm::vec3 base   = t.color * (0.35f + 0.65f * health);
         const glm::vec3 col    = glm::mix(base, glm::vec3(1.0f), t.flash * 0.85f);
 
-        out.push_back({glm::vec3(c.x, c.y - t.half.y + bodyH * 0.5f, c.z),
-                       glm::vec3(t.half.x, bodyH * 0.5f, t.half.z), identity, col, false,
+        out.push_back({glm::vec3(c.x, baseY + bodyH * 0.5f, c.z),
+                       glm::vec3(half.x, bodyH * 0.5f, half.z), identity, col, false,
                                               Material::Flesh});
-        out.push_back({glm::vec3(c.x, c.y + t.half.y - headH * 0.5f, c.z),
-                       glm::vec3(t.half.x * 0.7f, headH * 0.5f, t.half.z * 0.8f), identity,
+        out.push_back({glm::vec3(c.x, baseY + fullH - headH * 0.5f, c.z),
+                       glm::vec3(half.x * 0.7f, headH * 0.5f, half.z * 0.8f), identity,
                        glm::mix(col * 1.25f, glm::vec3(1.0f), 0.1f), false, Material::Flesh});
     }
 

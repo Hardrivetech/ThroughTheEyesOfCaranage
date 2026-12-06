@@ -15,6 +15,9 @@ const int MAX_LIGHTS = 8;
 uniform vec3  uEye;
 uniform vec3  uSunDir;     // unit vector pointing towards the sun
 uniform vec3  uSunColor;   // HDR radiance
+uniform int   uClearedCount;    // finished mission gates (0: none, the default)
+uniform vec3  uClearedMin[8];   // their world-space boxes; a portal surface inside one is drawn in the cleared tint
+uniform vec3  uClearedMax[8];
 uniform float uHaze;       // distance haze density, 0 disables
 uniform float uTime;       // seconds; drives the animated portal and hazard light
 uniform float uSnow;       // weather: snow settling on upward-facing weathered surfaces, 0..1
@@ -412,7 +415,11 @@ void main() {
     if (vMat == M_EMISSIVE) {
         color = vColor * 5.0;
     } else if (vMat == M_PORTAL) {
-        color = portalColor(vWorld, N, V, vColor);
+        vec3 gateBase = vColor;
+        for (int i = 0; i < uClearedCount; ++i)
+            if (all(greaterThanEqual(vWorld, uClearedMin[i])) && all(lessThanEqual(vWorld, uClearedMax[i])))
+                gateBase = vec3(2.6, 1.9, 0.35);   // a finished mission: gold instead of the usual cyan
+        color = portalColor(vWorld, N, V, gateBase);
     } else {
         // A moving object is shaded in its own frame so its textures do not slide as it moves or turns.
         // The rotation from that frame to the world is read off the screen-space derivatives of the

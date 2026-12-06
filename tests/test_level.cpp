@@ -58,7 +58,7 @@ TEST_CASE("The shipped level has the expected three-sector layout", "[level]") {
 
     CHECK(L.name == "level01_escape");
     CHECK(near(L.spawn, {0.0f, 0.0f, 10.0f}));
-    CHECK(L.world.blocks().size() == 92);
+    CHECK(L.world.blocks().size() == 94);   // 92 for the level, plus the evacuation yard for the pickup cutscene
     CHECK(L.world.lights().size() == 15);
     CHECK(L.targets.size() == 8);
     CHECK(L.pickups.size() == 6);

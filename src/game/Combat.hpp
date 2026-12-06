@@ -28,6 +28,7 @@ struct Target {
     bool  respawns     = true;   // false: stays dead (objective enemies)
     bool  claimed      = false;  // corpse already picked up (cleared on revive)
     bool  held         = false;  // carried by the player as a human shield (ignored by player attacks)
+    float drawScale    = 1.0f;   // how much bigger it is DRAWN than its hit box (feet stay on the ground); never affects hits
 
     glm::vec3 patrolOrigin{0.0f};
     glm::vec3 patrolAxis{1.0f, 0.0f, 0.0f};

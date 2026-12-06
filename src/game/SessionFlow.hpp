@@ -1,5 +1,6 @@
 #pragma once
 #include "game/Briefing.hpp"
+#include "core/DrawTypes.hpp"
 #include "game/Combat.hpp"
 #include "game/Enemy.hpp"
 #include "game/Extraction.hpp"
@@ -199,6 +200,16 @@ public:
     };
     GateView gateInView(const glm::vec3& eye, const glm::vec3& forward) const;
 
+    // The mission gates of the loaded level (its `do=portal` volumes, in file order) and which of them are
+    // finished: gate `i` is cleared when the level it leads to is in the progress list (a missing or damaged
+    // save means none are; New Game keeps it). Out of range is false. Read-only views, no allocation.
+    std::size_t gateCount() const;
+    bool        gateCleared(std::size_t i) const;
+    // The finished gates as boxes (each portal volume grown by kGateFrameMargin so it covers the glowing frame
+    // around it), for the renderer to tint. At most kMaxClearedGates; the rest are left out.
+    static constexpr float kGateFrameMargin = 1.5f;
+    ClearedGates clearedGates() const;
+
     // ---- menu actions ---------------------------------------------------------------------------
     // Carries out what the menu asked for. `fromMainMenu`: the action came from the main menu (so
     // Play means New Game, not Resume). Rows that are not available do nothing.
@@ -208,6 +219,13 @@ public:
     // A mission gate: leave for level `target` at `spawn`. Autosaves on arrival. If the level cannot be
     // loaded, falls back to the main menu.
     PortalResult travel(const std::string& target, const std::string& spawn);
+    // The name of the spawn that marks a level's helicopter pickup point (see updateCompletion).
+    static constexpr const char* kPickupSpawn = "pickup";
+    // A level whose helicopter cannot come to the player (an indoor level) names a route out instead: spawns
+    // `rescue_0`, `rescue_1`, ... (up to kExtractionPathPoints) run from the way in to the room where the mission ends.
+    // Then Vance walks in along it, grabs the player and pulls them out, and the helicopter waits at the `pickup` spawn.
+    static constexpr const char* kRescueSpawnPrefix = "rescue_";
+
     // The level was completed (the trigger, or the `win` command). The pickup cutscene starts on the next
     // updateCompletion().
     void markComplete();

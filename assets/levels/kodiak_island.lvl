@@ -30,6 +30,9 @@ environment visibility=1100 far=1500 shadow=90 snow=0.7 ambience=outdoor
 spawn pos=0,0,60 yaw=0
 spawn name=from_level01_escape pos=0,0,60 yaw=0
 spawn name=from_kodiak_hub pos=10,0,52 yaw=0
+# The helicopter pickup after the mission: the scene plays here, on the open snow east of the road, with the helicopter
+# landing 14 m ahead (to the north). It is not a place the player has to reach. Keep 6 m of bare ground around the landing spot.
+spawn name=pickup pos=-12,0,-1030 yaw=0
 
 # ---- The sea: one big slab of freezing water. Its top is y = -6; the island and the coast stand in it ----
 block min=-1600,-2500 max=1600,1100 top=-6 base=-6.6 mat=water_ice

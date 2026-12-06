@@ -18,8 +18,24 @@ level name=level01_escape briefing=level01_outro next_level=kodiak_hub next_spaw
 # the console (`level kodiak_island`).
 # Remove next_level=... to return to the main menu instead; remove briefing=... to skip the briefing.
 spawn pos=0,0,10
+# The helicopter pickup after the mission. Level 01 is all indoors, so the scene plays on an evacuation yard built just for it,
+# beyond the pit (nobody can reach it, and nobody sees it until the helicopter lands): the player stands here and the helicopter
+# comes down 14 m ahead, to the north (where the helicopter waits for the rescue; see rescue_0 below). Keep 6 m of bare ground around the landing spot.
+spawn name=pickup pos=0,0,-215 yaw=0
+# The RESCUE route (rescue_0, rescue_1 ...): where Maya Vance walks in from, to the pit where the mission ends. She comes in through
+# the pit door onto the ledge, down the exit stairs and across the pit floor to the player, then pulls them back out the same way
+# (the cutscene follows these points, stairs and all). Not a place the player has to reach; the order is the route.
+spawn name=rescue_0 pos=0,0,-133 yaw=0
+spawn name=rescue_1 pos=11,0,-134.5 yaw=0
+spawn name=rescue_2 pos=11,-0.35,-136.4 yaw=0
+spawn name=rescue_3 pos=11,-5.95,-149.4 yaw=0
+spawn name=rescue_4 pos=6,-6,-152 yaw=0
 
 # ---- Geometry ----------------------------------------------------------------
+
+# The evacuation yard for the pickup cutscene (see the `pickup` spawn): a wide concrete apron beyond the pit, and a low wall.
+block min=-120,-330 max=120,-185 top=0 color=0.42,0.42,0.40 material=concrete
+block min=-30,-232 max=-26,-229 top=1.2 color=0.55,0.24,0.12 material=painted_metal
 
 # Sector 0 - the corridor (X -6..6, Z 15 .. -75). Floor, side walls, end cap.
 block min=-6,-75 max=6,15 top=0 color=0.38,0.38,0.36 material=tile

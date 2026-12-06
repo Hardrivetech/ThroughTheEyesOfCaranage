@@ -501,3 +501,114 @@ TEST_CASE("A Heavy in an included file is moved and kept as a Heavy", "[enemy][h
     CHECK(r.level.enemies[0].pos.z == Approx(52.0f));
     CHECK(r.level.enemies[1].type == EnemyType::Melee);
 }
+
+// ---------------------------------------------------------------------------
+// How the Heavy looks (presentation only)
+// ---------------------------------------------------------------------------
+
+namespace {
+float luma(glm::vec3 c) { return 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b; }
+constexpr AiState kLiving[] = {AiState::Idle, AiState::Patrol, AiState::Chase, AiState::Attack};
+} // namespace
+
+TEST_CASE("The Heavy has its own dark tint, and the Melee and Ranged colours are exactly what they were", "[enemy][heavy][look]") {
+    // The state colours of a plain (Melee) enemy, and the Ranged enemy's purple mix, as they were before the Heavy had a look.
+    const glm::vec3 idle{0.35f, 0.40f, 0.55f}, patrol{0.30f, 0.50f, 0.50f}, chase{0.85f, 0.55f, 0.15f}, attack{0.95f, 0.12f, 0.08f};
+    const glm::vec3 states[] = {idle, patrol, chase, attack};
+    for (std::size_t i = 0; i < 4; ++i) {
+        INFO(name(kLiving[i]));
+        CHECK(enemyColor(EnemyType::Melee, kLiving[i]) == states[i]);                              // untouched
+        CHECK(enemyColor(EnemyType::Ranged, kLiving[i]) == glm::mix(states[i], glm::vec3(0.6f, 0.1f, 0.7f), 0.5f));
+        const glm::vec3 heavy = enemyColor(EnemyType::Heavy, kLiving[i]);
+        CHECK(glm::length(heavy - enemyColor(EnemyType::Melee, kLiving[i])) > 0.2f);              // distinct from both
+        CHECK(glm::length(heavy - enemyColor(EnemyType::Ranged, kLiving[i])) > 0.2f);
+        CHECK(luma(heavy) < luma(enemyColor(EnemyType::Melee, kLiving[i])));                      // and darker than both
+        CHECK(luma(heavy) < luma(enemyColor(EnemyType::Ranged, kLiving[i])));
+        CHECK(heavy.b >= heavy.r - 0.08f);                                                        // steel, with at most a faint warm cast from the state
+        CHECK(luma(heavy) < 0.35f);
+    }
+    // The Heavy keeps its tell: an attacking Heavy is still redder than an idle one.
+    CHECK(enemyColor(EnemyType::Heavy, AiState::Attack).r > enemyColor(EnemyType::Heavy, AiState::Idle).r);
+
+    CHECK(enemyLook(EnemyType::Melee).scale == 1.0f);
+    CHECK(enemyLook(EnemyType::Melee).tintMix == 0.0f);
+    CHECK(enemyLook(EnemyType::Ranged).scale == 1.0f);
+    CHECK(enemyLook(EnemyType::Ranged).tint == glm::vec3(0.6f, 0.1f, 0.7f));
+    CHECK(enemyLook(EnemyType::Ranged).tintMix == 0.5f);
+    CHECK(enemyLook(EnemyType::Heavy).scale > 1.05f);                                             // drawn larger ...
+    CHECK(enemyLook(EnemyType::Heavy).scale < 1.3f);                                              // ... but not absurdly
+    CHECK(enemyLook(EnemyType::Heavy).tintMix > 0.5f);
+}
+
+TEST_CASE("The look reaches the draw path only: hit boxes, collision and the numbers are untouched", "[enemy][heavy][look]") {
+    Arena a;
+    const std::size_t g = a.add({-3.0f, 0.0f, 0.0f}, EnemyType::Ranged);
+    const std::size_t h = a.add({3.0f, 0.0f, 0.0f}, EnemyType::Heavy);
+    const std::size_t m = a.add({9.0f, 0.0f, 0.0f}, EnemyType::Melee);
+    const EnemyConfig c;
+
+    // Born with the right look; Melee and Ranged keep the colour a Target has always been born with.
+    CHECK(a.target(h).drawScale == enemyLook(EnemyType::Heavy).scale);
+    CHECK(a.target(h).color == enemyColor(EnemyType::Heavy, AiState::Idle));   // a sleeping Heavy never ticks, and must still read as one
+    CHECK(a.target(g).drawScale == 1.0f);
+    CHECK(a.target(m).drawScale == 1.0f);
+    CHECK(a.target(g).color == Target::dummy({0.0f, 0.0f, 0.0f}).color);
+    CHECK(a.target(m).color == Target::dummy({0.0f, 0.0f, 0.0f}).color);
+
+    // The hit box is what it was.
+    CHECK(a.target(h).half == c.heavy.half);
+    CHECK(a.target(h).maxHp == Approx(c.heavy.hp));
+    CHECK(a.target(m).half == Target::dummy({0.0f, 0.0f, 0.0f}).half);
+
+    // Drawn: the Heavy's boxes stand on the same floor but reach higher than its hit box; the others are exactly as before.
+    std::vector<DrawBox> boxes;
+    a.combat.collect(1.0f, boxes);
+    REQUIRE(boxes.size() == 6);                       // body and head for each of three enemies
+    const auto topOf = [](const DrawBox& b) { return b.center.y + b.half.y; };
+    const auto botOf = [](const DrawBox& b) { return b.center.y - b.half.y; };
+    const float hitTop = c.heavy.half.y * 2.0f;
+    CHECK(botOf(boxes[2]) == Approx(0.0f).margin(1e-4f));                       // the Heavy's feet are on the floor
+    CHECK(topOf(boxes[3]) == Approx(hitTop * enemyLook(EnemyType::Heavy).scale).margin(1e-3f));
+    CHECK(topOf(boxes[3]) > hitTop + 0.1f);
+    CHECK(boxes[2].half.x == Approx(c.heavy.half.x * enemyLook(EnemyType::Heavy).scale).margin(1e-4f));
+    const float meleeTop = Target::dummy({0.0f, 0.0f, 0.0f}).half.y * 2.0f;
+    CHECK(botOf(boxes[4]) == Approx(0.0f).margin(1e-4f));
+    CHECK(topOf(boxes[5]) == Approx(meleeTop).margin(1e-4f));                   // unchanged
+    CHECK(boxes[4].half.x == Approx(Target::dummy({0.0f, 0.0f, 0.0f}).half.x).margin(1e-5f));
+
+    // A shot between the hit box and the drawn box still misses the Heavy: collision is not scaled.
+    a.combat.clearEvents();
+    a.combat.hitscan({3.0f, hitTop + 0.12f, 10.0f}, {0.0f, 0.0f, -1.0f}, {3.0f, hitTop + 0.12f, 10.0f}, 30.0f, 10.0f, false);
+    int bodyHits = 0;
+    for (const HitEvent& e : a.combat.events()) bodyHits += e.kind == HitKind::Body || e.kind == HitKind::Head;
+    CHECK(bodyHits == 0);
+    a.combat.clearEvents();
+    a.combat.hitscan({3.0f, hitTop - 0.3f, 10.0f}, {0.0f, 0.0f, -1.0f}, {3.0f, hitTop - 0.3f, 10.0f}, 30.0f, 10.0f, false);
+    bodyHits = 0;
+    for (const HitEvent& e : a.combat.events()) bodyHits += e.kind == HitKind::Body || e.kind == HitKind::Head;
+    CHECK(bodyHits == 1);                                                        // inside the hit box it lands
+}
+
+TEST_CASE("The brain keeps each enemy in its own tint as its state changes, and a seized Heavy turns back", "[enemy][heavy][look]") {
+    Arena a;
+    const std::size_t h = a.add({0.0f, 0.0f, -10.0f}, EnemyType::Heavy);
+    const std::size_t r = a.add({6.0f, 0.0f, -10.0f}, EnemyType::Ranged);
+    const std::size_t m = a.add({-6.0f, 0.0f, -10.0f}, EnemyType::Melee);
+    const glm::vec3 player{0.0f, 0.0f, 0.0f};
+    a.tick(player, 1);
+    CHECK(a.target(h).color == enemyColor(EnemyType::Heavy, a.at(h).state));
+    CHECK(a.target(r).color == enemyColor(EnemyType::Ranged, a.at(r).state));
+    CHECK(a.target(m).color == enemyColor(EnemyType::Melee, a.at(m).state));
+    for (int i = 0; i < 240; ++i) {                    // a few seconds of fighting through every state
+        a.tick(player, 1);
+        for (const std::size_t i2 : {h, r, m})
+            if (a.at(i2).state != AiState::Seized) CHECK(a.target(i2).color == enemyColor(a.at(i2).type, a.at(i2).state));
+    }
+    // Staggered: the shared "seized" colour, whatever the type; back to the tint when it gets up.
+    REQUIRE(a.enemies.stagger(a.at(h).target));
+    a.tick(player, 2);
+    CHECK(a.target(h).color == glm::vec3(0.9f, 0.85f, 0.35f));
+    a.tick(player, static_cast<int>((EnemyConfig{}.heavy.staggerTime + 1.0f) * 60.0f));
+    CHECK(a.at(h).state != AiState::Seized);
+    CHECK(a.target(h).color == enemyColor(EnemyType::Heavy, a.at(h).state));
+}

@@ -96,6 +96,41 @@ struct EnemyConfig {
 
 enum class EnemyType { Melee, Ranged, Heavy };
 
+// How an enemy type is drawn. This is presentation only: it never changes a hit box, a collision or a number
+// in EnemyConfig / HeavyConfig. `tint` is mixed into the enemy's state colour by `tintMix` (0 leaves the state
+// colour alone); `scale` enlarges the drawn body about its feet.
+struct EnemyLook {
+    glm::vec3 tint{0.0f};
+    float     tintMix = 0.0f;
+    float     scale   = 1.0f;
+};
+// Melee has none; Ranged is tinted purple; the Heavy is almost black steel-blue (a dark albedo still lights up
+// grey under the sun, and white on a snowfield), tinted so hard that it reads as
+// a different, heavier kind of enemy at a glance whatever it is doing, and drawn 12% larger.
+inline EnemyLook enemyLook(EnemyType t) {
+    switch (t) {
+        case EnemyType::Melee:  return {};
+        case EnemyType::Ranged: return {{0.6f, 0.1f, 0.7f}, 0.5f, 1.0f};
+        case EnemyType::Heavy:  return {{0.05f, 0.06f, 0.09f}, 0.90f, 1.12f};
+    }
+    return {};
+}
+
+// The colour a living, free enemy of `type` is drawn in while it is in `state` (debug-readable state colours,
+// the lunge reads as a red tell), with the type's tint mixed in. A seized enemy has its own colours (see tick).
+inline glm::vec3 enemyColor(EnemyType type, AiState state) {
+    glm::vec3 c{0.0f};
+    switch (state) {
+        case AiState::Idle:   c = {0.35f, 0.40f, 0.55f}; break;
+        case AiState::Patrol: c = {0.30f, 0.50f, 0.50f}; break;
+        case AiState::Chase:  c = {0.85f, 0.55f, 0.15f}; break;
+        case AiState::Attack: c = {0.95f, 0.12f, 0.08f}; break;
+        case AiState::Seized: break;
+    }
+    const EnemyLook look = enemyLook(type);
+    return look.tintMix > 0.0f ? glm::mix(c, look.tint, look.tintMix) : c;
+}
+
 // Heavy shoots like Ranged.
 inline bool isRanged(EnemyType t) { return t == EnemyType::Ranged || t == EnemyType::Heavy; }
 

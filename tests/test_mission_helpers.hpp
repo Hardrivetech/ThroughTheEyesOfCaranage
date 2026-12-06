@@ -88,4 +88,26 @@ inline void killSector(GameSession& s, int sector) {
         if (e.sector == sector) s.combat.targetAt(e.target)->hp = 0.0f;
 }
 
+// Whether a helicopter can set down at `landing`: within `radius` metres (the rotor disc) nothing stands taller than
+// 0.35 m above the landing height (no wall, roof, lamp or crate), and the ground is flat to within 0.35 m. Returns a
+// sentence about the first problem found, or an empty string.
+inline std::string pickupObstruction(const World& w, glm::vec3 landing, float radius = 6.0f) {
+    for (const Block& b : w.blocks()) {
+        if (!b.enabled) continue;
+        const float cx = std::clamp(landing.x, b.min.x, b.max.x), cz = std::clamp(landing.z, b.min.y, b.max.y);
+        if (std::hypot(cx - landing.x, cz - landing.z) > radius) continue;   // does not reach the disc
+        if (b.topHeight() > landing.y + 0.35f && b.base < landing.y + 12.0f)
+            return "a block (x " + std::to_string(b.min.x) + ".." + std::to_string(b.max.x) + ", z " + std::to_string(b.min.y) + ".." +
+                   std::to_string(b.max.y) + ", top " + std::to_string(b.topHeight()) + ") stands in the landing zone";
+    }
+    for (float dz = -radius; dz <= radius; dz += 1.0f)
+        for (float dx = -radius; dx <= radius; dx += 1.0f) {
+            if (std::hypot(dx, dz) > radius) continue;
+            const auto g = w.ground({landing.x + dx, landing.z + dz}, landing.y + 3.0f);
+            if (!g) return "no ground at an offset of " + std::to_string(dx) + ", " + std::to_string(dz);
+            if (std::abs(g->height - landing.y) > 0.35f) return "the ground is not flat at an offset of " + std::to_string(dx) + ", " + std::to_string(dz);
+        }
+    return {};
+}
+
 } // namespace carnage::test

@@ -33,6 +33,16 @@ struct PointLight {
     float     radius = 10.0f;
 };
 
+// The glowing frame of a mission gate whose mission is finished is drawn in a different tint. The renderer
+// tints any portal-material surface that lies inside one of these boxes (world space). A fixed buffer, so
+// filling it every frame allocates nothing; `count` 0 (the default) changes nothing anywhere.
+inline constexpr int kMaxClearedGates = 8;
+struct ClearedGates {
+    int       count = 0;
+    glm::vec3 min[kMaxClearedGates]{};
+    glm::vec3 max[kMaxClearedGates]{};
+};
+
 // Right-handed orthonormal basis whose local +Z is `z` (must be normalised).
 inline glm::mat3 basisFromDirection(const glm::vec3& z) {
     const glm::vec3 ref = std::abs(z.y) < 0.99f ? glm::vec3(0.0f, 1.0f, 0.0f)

@@ -440,7 +440,7 @@ void shadowPass(const glm::mat4& lightVP, const BoxBatch& batch) {
 }
 
 void setLighting(const gfx::Shader& sh, const glm::vec3& eye, const SunShadow& sun, const Environment& env,
-                 std::span<const PointLight> lights, float time) {
+                 std::span<const PointLight> lights, float time, const ClearedGates& gates) {
     sh.set("uEye", eye);
     sh.set("uTime", time);
     sh.set("uSnow", env.snow);
@@ -450,6 +450,14 @@ void setLighting(const gfx::Shader& sh, const glm::vec3& eye, const SunShadow& s
     sh.set("uSunDir", kSunDir);
     sh.set("uSunColor", kSunColor);
     sh.set("uHaze", env.haze);
+    {   // Finished mission gates (0 by default: nothing is tinted, and the shader's loop does not run).
+        const int n = std::clamp(gates.count, 0, kMaxClearedGates);
+        sh.set("uClearedCount", n);
+        if (n > 0) {
+            sh.setArray("uClearedMin", std::span<const glm::vec3>(gates.min, static_cast<std::size_t>(n)));
+            sh.setArray("uClearedMax", std::span<const glm::vec3>(gates.max, static_cast<std::size_t>(n)));
+        }
+    }
     sh.set("uSkyHorizon", glm::vec3(env.fog.r, env.fog.g, env.fog.b));
     sh.set("uSkyZenith", glm::vec3(env.zenith().r, env.zenith().g, env.zenith().b));
     sh.set("uLightViewProj", sun.viewProj);
@@ -717,7 +725,7 @@ void renderScene(const SceneParams& p, std::span<const DrawBox> boxes,
     g_materialTextures.bind(kUnitAlbedo, kUnitNormal, kUnitMask);
 
     g_scene.use();
-    setLighting(g_scene, eye, sun, env, p.lights, p.time);
+    setLighting(g_scene, eye, sun, env, p.lights, p.time, p.clearedGates);
     g_scene.set("uViewProj", viewProj);
     g_scene.set("uModel", glm::mat4(1.0f));
     drawLevel();
@@ -725,7 +733,7 @@ void renderScene(const SceneParams& p, std::span<const DrawBox> boxes,
 
     if (!g_props.empty()) {
         g_meshShader.use();
-        setLighting(g_meshShader, eye, sun, env, p.lights, p.time);
+        setLighting(g_meshShader, eye, sun, env, p.lights, p.time, p.clearedGates);
         g_meshShader.set("uViewProj", viewProj);
         for (const Prop& pr : g_props) {
             g_meshShader.set("uModel", pr.model);

@@ -29,6 +29,9 @@ environment visibility=320 far=450 shadow=70 snow=1 ambience=outdoor fog=0.80,0.
 
 spawn pos=0,0.02,60 yaw=0
 spawn name=from_kodiak_hub pos=0,0.02,60 yaw=0
+# The helicopter pickup after the mission: the scene plays here, on the open road short of the stronghold, with the helicopter
+# landing 14 m ahead (to the north). It is not a place the player has to reach. Keep 6 m of bare ground around the landing spot.
+spawn name=pickup pos=0,0.02,-280 yaw=0
 
 # ---- The mission, in order ----
 trigger when=sector_cleared sector=0 do=open_door door=0

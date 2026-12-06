@@ -20,6 +20,7 @@
 #include <functional>
 #include <optional>
 #include <set>
+#include <tuple>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -720,4 +721,115 @@ TEST_CASE("The hub's Whiteout door leads into the pass and the pass's gate leads
     CHECK(s.travel(home->target, home->targetSpawn) == PortalResult::Traveled);
     CHECK(s.levelId() == "kodiak_hub");
     CHECK(glm::length(s.player.position() - glm::vec3(9.0f, 0.0f, -50.0f)) < 0.5f);
+}
+
+// ---------------------------------------------------------------------------
+// Hub gate frames show mission state
+// ---------------------------------------------------------------------------
+
+namespace {
+bool insideBox(const ClearedGates& g, int i, glm::vec3 p) {
+    return p.x >= g.min[i].x && p.x <= g.max[i].x && p.y >= g.min[i].y && p.y <= g.max[i].y && p.z >= g.min[i].z && p.z <= g.max[i].z;
+}
+int boxesContaining(const ClearedGates& g, glm::vec3 p) {
+    int n = 0;
+    for (int i = 0; i < g.count; ++i) n += insideBox(g, i, p);
+    return n;
+}
+// The centres of the three glowing frames' lintels in the briefing hall (x, y, z).
+constexpr glm::vec3 kEscapeFrame{-9.0f, 4.5f, -57.0f}, kBlackoutFrame{0.0f, 4.5f, -57.0f}, kWhiteoutFrame{9.0f, 4.5f, -57.0f};
+} // namespace
+
+TEST_CASE("A hub gate frame is tinted only once its mission is in the saved progress", "[whiteout][hub][gate][cleared]") {
+    Scratch tmp("gate_tint");
+    SessionConfig cfg;
+    cfg.assetDir = kAssets;
+    cfg.saveDir = (tmp.path / "saves").string();
+    cfg.firstLevel = "kodiak_hub";
+    GameSession s{cfg};
+    REQUIRE(s.start());
+
+    // The four portal volumes, in file order: Escape, Blackout, Whiteout, and the practice range.
+    REQUIRE(s.gateCount() == 4);
+    for (std::size_t i = 0; i < 4; ++i) CHECK_FALSE(s.gateCleared(i));
+    CHECK_FALSE(s.gateCleared(4));                          // out of range is simply "no"
+    CHECK_FALSE(s.gateCleared(100000));
+    CHECK(s.clearedGates().count == 0);                     // nothing finished: nothing is tinted (the shader's default)
+
+    // Finish the pass: exactly its gate, and only its own frame, is in the cleared box.
+    s.progress.complete("kodiak_whiteout");
+    CHECK(s.gateCleared(2));
+    for (const std::size_t i : {0u, 1u, 3u}) CHECK_FALSE(s.gateCleared(i));
+    ClearedGates g = s.clearedGates();
+    REQUIRE(g.count == 1);
+    CHECK(boxesContaining(g, kWhiteoutFrame) == 1);
+    CHECK(boxesContaining(g, kBlackoutFrame) == 0);
+    CHECK(boxesContaining(g, kEscapeFrame) == 0);
+    CHECK(boxesContaining(g, {28.5f, 2.0f, -15.0f}) == 0);  // the range gate is not a mission
+
+    // Finish the others: each frame is in one box, no frame in two, the range frame still none.
+    s.progress.complete("kodiak_island");
+    s.progress.complete("level01_escape");
+    g = s.clearedGates();
+    CHECK(g.count == 3);
+    for (const glm::vec3 f : {kEscapeFrame, kBlackoutFrame, kWhiteoutFrame}) CHECK(boxesContaining(g, f) == 1);
+    CHECK(boxesContaining(g, {28.5f, 2.0f, -15.0f}) == 0);
+    // The boxes cover every glowing frame block of their gate (posts and lintel), not just the trigger volume.
+    for (const Block& b : s.level().world.blocks()) {
+        if (b.material != Material::Portal || b.min.y > -50.0f) continue;   // the three frames on the hall's back wall
+        const glm::vec3 c{(b.min.x + b.max.x) * 0.5f, (b.topHeight() + std::max(b.base, 0.0f)) * 0.5f, (b.min.y + b.max.y) * 0.5f};
+        INFO("frame block at " << c.x << ", " << c.y << ", " << c.z);
+        CHECK(boxesContaining(g, c) == 1);
+    }
+    CHECK(s.gateCleared(0));
+    CHECK(s.gateCleared(1));
+    CHECK(s.gateCleared(2));
+    CHECK_FALSE(s.gateCleared(3));
+}
+
+TEST_CASE("A missing, empty or damaged save clears no gate, and New Game keeps the ones that are cleared", "[whiteout][hub][gate][cleared][save]") {
+    const auto hubWith = [&](const std::string& name, const std::function<void(const std::string&)>& writeSlot) {
+        Scratch tmp(name);
+        SessionConfig cfg;
+        cfg.assetDir = kAssets;
+        cfg.saveDir = (tmp.path / "saves").string();
+        cfg.firstLevel = "kodiak_hub";
+        std::filesystem::create_directories(tmp.path / "saves");
+        writeSlot(slotPath(1, cfg.saveDir));
+        GameSession s{cfg};
+        REQUIRE(s.start());
+        return std::tuple{s.clearedGates().count, s.gateCleared(2), s.gateCleared(1)};
+    };
+    const auto raw = [](const std::string& text) { return [text](const std::string& path) { std::ofstream(path, std::ios::binary) << text; }; };
+
+    const auto none = hubWith("tint_none", [](const std::string&) {});
+    CHECK(std::get<0>(none) == 0);
+    CHECK(std::get<0>(hubWith("tint_empty", raw(""))) == 0);
+    CHECK(std::get<0>(hubWith("tint_garbage", raw("\x01\x02 not a save at all"))) == 0);
+    CHECK(std::get<0>(hubWith("tint_cut", raw("version=1\nlevel_id=kodiak_hub\ncompleted_levels=kodiak_whiteout,kodiak_isl"))) == 0);   // truncated
+    CHECK(std::get<0>(hubWith("tint_newer", raw("version=99\nlevel_id=kodiak_hub\nspawn_pos=0,0,0\ncompleted_levels=kodiak_whiteout\n"))) == 0);
+
+    // An old save that predates the pass: the island is cleared, the pass is not.
+    const auto old = hubWith("tint_old", [](const std::string& path) {
+        SaveData d; d.levelId = "kodiak_hub"; d.completedLevels = {"level01_escape", "kodiak_island"};
+        REQUIRE(writeSave(path, d));
+    });
+    CHECK(std::get<0>(old) == 2);
+    CHECK_FALSE(std::get<1>(old));                          // Whiteout
+    CHECK(std::get<2>(old));                                // Blackout
+
+    // New Game keeps what is cleared.
+    Scratch tmp("tint_newgame");
+    SessionConfig cfg;
+    cfg.assetDir = kAssets;
+    cfg.saveDir = (tmp.path / "saves").string();
+    cfg.firstLevel = "kodiak_hub";
+    GameSession s{cfg};
+    REQUIRE(s.start());
+    s.progress.complete("kodiak_whiteout");
+    s.resetToFirstLevel();
+    CHECK(s.progress.isComplete("kodiak_whiteout"));
+    CHECK(s.switchLevel("kodiak_hub"));
+    CHECK(s.gateCleared(2));
+    CHECK(s.clearedGates().count == 1);
 }

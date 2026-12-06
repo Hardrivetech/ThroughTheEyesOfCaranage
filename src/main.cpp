@@ -1105,6 +1105,7 @@ int main() {
                 sp.viewmodelProjection = perspectiveReverseZ(glm::radians(65.0f), renderer::aspect(), 0.01f, 10.0f);
                 sp.time = std::chrono::duration<float>(Clock::now() - startTime).count();
                 sp.env  = level.environment;
+                sp.clearedGates = session.clearedGates();
                 boxes.clear();
                 appendExtractionBoxes(ef, boxes);
                 for (const Block& b : world.blocks()) {   // closed doors are boxes too
@@ -1131,8 +1132,8 @@ int main() {
                     overlay.push_back({{-1.0f, 1.0f - bar}, {1.0f, 1.0f}, {0.0f, 0.0f, 0.0f, 1.0f}});
                     overlay.push_back({{-1.0f, -1.0f}, {1.0f, -1.0f + bar}, {0.0f, 0.0f, 0.0f, 1.0f}});
                 }
-                if (ef.subtitle >= 0 && ef.subtitleAlpha > 0.0f) {
-                    const std::string_view line = extractionLines()[static_cast<std::size_t>(ef.subtitle)].text;
+                if (ef.subtitleText && ef.subtitleAlpha > 0.0f) {
+                    const std::string_view line = ef.subtitleText;
                     const float px = std::min(0.0075f, 1.76f * asp / (6.0f * static_cast<float>(line.size())));
                     const float w  = ui::textWidth(line, px, asp);
                     const glm::vec2 at{-0.5f * w, -1.0f + bar + 0.07f + 7.0f * px};
@@ -1177,6 +1178,7 @@ int main() {
             sp.viewmodelProjection = perspectiveReverseZ(glm::radians(65.0f), renderer::aspect(), 0.01f, 10.0f);
             sp.time  = std::chrono::duration<float>(Clock::now() - startTime).count();
             sp.env   = level.environment;
+            sp.clearedGates = session.clearedGates();   // finished mission gates are drawn in a different tint
             sp.shake = trauma.shake() * menu.settings().shake;
             sp.flash = blind.sample(a);
             {

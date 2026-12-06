@@ -12,6 +12,12 @@ void Enemies::add(Combat& combat, glm::vec3 feet, EnemyType type, int sector) {
     e.type   = type;
     e.sector = sector;
     e.target = combat.addTarget(Target::dummy(feet));
+    if (Target* t = combat.targetAt(e.target)) {
+        t->drawScale = enemyLook(type).scale;
+        // Only the Heavy is coloured at birth: a sleeping Heavy never runs the brain, and must still read as a Heavy.
+        // (Melee and Ranged keep the colour they have always had until their brain first runs.)
+        if (type == EnemyType::Heavy) t->color = enemyColor(type, AiState::Idle);
+    }
     if (Target* t = combat.targetAt(e.target); t && type == EnemyType::Heavy) {
         t->maxHp = std::max(cfg_.heavy.hp, 1.0f);
         t->hp    = t->maxHp;
@@ -400,16 +406,7 @@ void Enemies::tick(float dt, Combat& combat, const World& world,
             }
         }
         t->center     = e.pos + glm::vec3(0.0f, t->half.y, 0.0f);
-        // Debug-readable state colours; the lunge reads as a red tell.
-        switch (e.state) {
-            case AiState::Idle:   t->color = {0.35f, 0.40f, 0.55f}; break;
-            case AiState::Patrol: t->color = {0.30f, 0.50f, 0.50f}; break;
-            case AiState::Chase:  t->color = {0.85f, 0.55f, 0.15f}; break;
-            case AiState::Attack: t->color = {0.95f, 0.12f, 0.08f}; break;
-            case AiState::Seized: break;
-        }
-        if (e.type == EnemyType::Ranged) t->color = glm::mix(t->color, glm::vec3(0.6f, 0.1f, 0.7f), 0.5f);
-        if (e.type == EnemyType::Heavy)  t->color = glm::mix(t->color, glm::vec3(0.18f, 0.2f, 0.26f), 0.6f);
+        if (e.state != AiState::Seized) t->color = enemyColor(e.type, e.state);
     }
 }
 
