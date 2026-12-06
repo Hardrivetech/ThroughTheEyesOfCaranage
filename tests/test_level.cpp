@@ -109,10 +109,10 @@ TEST_CASE("The shipped level has the expected three-sector layout", "[level]") {
     CHECK(opens == 2);
     CHECK(prompts == 11);
 
-    // Completing it plays the outro briefing, then arrives at the hub's landing pad.
+    // Completing it plays the outro briefing, then (after the helicopter pickup) arrives at the HQ helipad.
     CHECK(L.transition == TransitionType::Level);
-    CHECK(L.nextLevel == "kodiak_island");
-    CHECK(L.nextSpawn == "from_level01_escape");
+    CHECK(L.nextLevel == "kodiak_hub");
+    CHECK(L.nextSpawn == "helipad");
     CHECK(L.briefing == "level01_outro");
 }
 

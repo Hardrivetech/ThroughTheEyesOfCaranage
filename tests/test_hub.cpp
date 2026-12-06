@@ -5,11 +5,13 @@
 #include "game/LevelGraph.hpp"
 #include "game/Movement.hpp"
 #include "test_helpers.hpp"
+#include "test_mission_helpers.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -413,12 +415,18 @@ TEST_CASE("The routes between the shipped levels land on real spawn points", "[h
     const LevelTransition done = completionTransition(l01.level);
     CHECK(done.briefing == "level01_outro");
     CHECK(done.type == TransitionType::Level);
-    CHECK(done.next == "kodiak_island");
-    REQUIRE(island.level.hasSpawn(done.spawn));
-    CHECK(done.spawn == "from_level01_escape");
-    CHECK(near(island.level.spawnPoint(done.spawn).pos, {0.0f, 0.0f, 60.0f}));
+    CHECK(done.next == "kodiak_hub");                // every mission ends at the HQ helipad
+    REQUIRE(hub.level.hasSpawn(done.spawn));
+    CHECK(done.spawn == "helipad");
+    CHECK(near(hub.level.spawnPoint(done.spawn).pos, {0.0f, 0.2f, 40.0f}));
+    for (const char* mission : {"kodiak_island", "kodiak_whiteout"}) {
+        const LevelLoad m = loadLevelFile(levelPath(kAssets, mission));
+        REQUIRE(m.clean());
+        CHECK(completionTransition(m.level).next == "kodiak_hub");
+        CHECK(completionTransition(m.level).spawn == "helipad");
+    }
 
-    // The hub's landing pad (reached by the island's gate, or `level kodiak_hub`).
+    // The HQ helipad (the default spawn, `level kodiak_hub`, and where the pickup helicopter sets you down).
     const SpawnPoint landing = hub.level.spawnPoint("from_level01_escape");
     CHECK(near(landing.pos, {0.0f, 0.2f, 40.0f}));
     CHECK(landing.yaw == Approx(0.0f));
@@ -458,7 +466,7 @@ TEST_CASE("The hub has the zones, doors, gates and checkpoints it promises", "[h
     CHECK(L.name == "kodiak_hub");
     CHECK(L.world.doorIds() == std::vector<int>{0, 1});
     CHECK(L.enemies.empty());     // a safe staging area
-    CHECK(L.spawns.size() == 4);
+    CHECK(L.spawns.size() == 5);
 
     int portals = 0, checkpoints = 0, prompts = 0, opens = 0;
     for (const TriggerVolume& t : L.triggers) {
@@ -469,7 +477,7 @@ TEST_CASE("The hub has the zones, doors, gates and checkpoints it promises", "[h
     }
     CHECK(portals == 4);       // Level 01, the practice range, the open island, Operation Whiteout
     CHECK(checkpoints == 4);   // landing pad, plaza, command post, east yard
-    CHECK(prompts == 6);
+    CHECK(prompts == 7);
     CHECK(opens == 4);         // each door opens from both sides
 
     // Every door has an `enter` trigger that opens it.
@@ -537,16 +545,22 @@ TEST_CASE("Prompts in the hub and range don't overlap", "[hub][shipped][prompts]
 // Walking through the real hub: doors, zones and gates
 // ---------------------------------------------------------------------------
 
-TEST_CASE("From the landing pad, walking north opens the command post door and reaches the Escape gate", "[hub][walk]") {
+TEST_CASE("From the helipad, walking north opens the briefing hall door and reaches the Blackout mission door", "[hub][walk]") {
     Walker w("kodiak_hub");
-    w.walk(0.0f, 40.0f, [](Walker& s) { return s.portal.has_value(); });
+    // Straight north to the door and into the hall, then round the west end of the mission table (it stands in the
+    // middle of the room, between the door and the Blackout frame), then to the frame.
+    w.walk(0.0f, 40.0f, [](Walker& s) { return s.player.position().z < -36.0f; });
+    const auto here = [](Walker& s) { return glm::vec2(s.player.position().x, s.player.position().z); };
+    for (const glm::vec2 via : {glm::vec2(-6.5f, -40.0f), glm::vec2(-6.5f, -49.0f)})
+        w.walk(yawToward(here(w), via), w.seconds + 15.0f, [&](Walker& s) { return glm::length(here(s) - via) < 0.8f; });
+    w.walk(yawToward(here(w), {0.0f, -57.0f}), w.seconds + 15.0f, [](Walker& s) { return s.portal.has_value(); });
 
     REQUIRE(w.portal.has_value());
-    CHECK(w.portal->target == "level01_escape");
-    CHECK(w.portal->targetSpawn.empty());
+    CHECK(w.portal->target == "kodiak_island");
+    CHECK(w.portal->targetSpawn == "from_kodiak_hub");
     CHECK(w.doorsOpened >= 1);                 // the door opened by itself as we approached
-    CHECK(w.player.position().z < -55.0f);     // all the way inside the command post
-    CHECK(w.seconds < 30.0f);
+    CHECK(w.player.position().z < -55.0f);     // all the way inside the briefing hall
+    CHECK(w.seconds < 45.0f);
 }
 
 TEST_CASE("Without the trigger, the command post door really is solid", "[hub][walk][doors]") {
@@ -780,4 +794,124 @@ TEST_CASE("Camera::face points the view and agrees with how the player walks", "
         const glm::vec2 facing = glm::normalize(glm::vec2(cam.forward().x, cam.forward().z));
         CHECK(glm::dot(walked, facing) == Approx(1.0f).margin(1e-3f));
     }
+}
+
+// ---------------------------------------------------------------------------
+// The mission briefing HQ: an outdoor half and an indoor half
+// ---------------------------------------------------------------------------
+
+namespace {
+// The material of the highest block whose top face covers (x, z) at about height `y`, or nullopt.
+std::optional<Material> surfaceAt(const World& w, float x, float z, float y) {
+    for (const Block& b : w.blocks())
+        if (b.visible && b.door < 0 && x >= b.min.x && x <= b.max.x && z >= b.min.y && z <= b.max.y && std::abs(b.topHeight() - y) < 0.01f)
+            return b.material;
+    return std::nullopt;
+}
+// Whether a block's underside is over (x, z) between 2 m and 8 m above `y`: a roof.
+bool roofed(const World& w, float x, float z, float y) {
+    for (const Block& b : w.blocks())
+        if (b.visible && x >= b.min.x && x <= b.max.x && z >= b.min.y && z <= b.max.y && b.base >= y + 2.0f && b.base <= y + 8.0f && b.topHeight() > b.base + 0.1f)
+            return true;
+    return false;
+}
+} // namespace
+
+TEST_CASE("The HQ has an outdoor helipad and an indoor briefing hall", "[hub][hq]") {
+    const LevelLoad r = loadLevelFile(levelPath(kAssets, "kodiak_hub"));
+    REQUIRE(r.clean());
+    const World& w = r.level.world;
+    CHECK(r.level.environment.snow > 0.0f);
+
+    // Outdoors: the helipad is open to the sky, on grating; the courtyard and the training yard have no roof either.
+    const SpawnPoint pad = r.level.spawnPoint("helipad");
+    CHECK(near(pad.pos, {0.0f, 0.2f, 40.0f}));
+    CHECK(pad.yaw == Approx(0.0f));
+    CHECK(surfaceAt(w, pad.pos.x, pad.pos.z, 0.2f) == Material::GrateIndustrial);
+    for (const glm::vec2 p : {glm::vec2(0.0f, 40.0f), glm::vec2(0.0f, 5.0f), glm::vec2(23.0f, -12.0f)})
+        CHECK_FALSE(roofed(w, p.x, p.y, 0.0f));
+
+    // Indoors: the hall has a tile floor under a roof, so snow cannot settle in it.
+    for (const glm::vec2 p : {glm::vec2(0.0f, -50.0f), glm::vec2(-9.0f, -40.0f), glm::vec2(9.0f, -36.0f)}) {
+        INFO("hall point " << p.x << ", " << p.y);
+        CHECK(surfaceAt(w, p.x, p.y, 0.0f) == Material::Tile);
+        CHECK(roofed(w, p.x, p.y, 0.0f));
+    }
+    // The mission table stands in the hall.
+    CHECK(surfaceAt(w, 0.0f, -44.0f, 0.9f) == Material::Steel);
+}
+
+TEST_CASE("The three mission doors are inside the briefing hall and the range gate is outdoors", "[hub][hq][gate]") {
+    const LevelLoad r = loadLevelFile(levelPath(kAssets, "kodiak_hub"));
+    REQUIRE(r.clean());
+    std::map<std::string, TriggerVolume> gate;
+    for (const TriggerVolume& t : r.level.triggers)
+        if (t.action == TriggerAction::Portal) gate[t.target] = t;
+    REQUIRE(gate.size() == 4);
+    float lastX = -1e9f;
+    for (const char* mission : {"level01_escape", "kodiak_island", "kodiak_whiteout"}) {
+        INFO(mission);
+        const TriggerVolume& t = gate.at(mission);
+        const glm::vec3 mid = (t.min + t.max) * 0.5f;
+        CHECK(mid.z < -50.0f);                      // on the back wall of the hall (x -14..14, z -59..-30)
+        CHECK(std::abs(mid.x) < 13.0f);
+        CHECK(mid.x > lastX + 5.0f);                // Escape, Blackout, Whiteout from left to right, clear of each other
+        lastX = mid.x;
+    }
+    const glm::vec3 range = (gate.at("kodiak_range").min + gate.at("kodiak_range").max) * 0.5f;
+    CHECK(range.x > 20.0f);                         // east, in the training yard, not in the hall
+    CHECK(range.z > -30.0f);
+
+    // Each mission door has its own frame: three glowing lintels on the back wall.
+    int lintels = 0;
+    for (const Block& b : r.level.world.blocks())
+        lintels += b.material == Material::Portal && b.min.y < -56.0f && b.max.y > -57.6f && b.max.x - b.min.x > 6.0f && b.topHeight() > 4.7f;
+    CHECK(lintels == 3);
+}
+
+TEST_CASE("From the helipad every mission door can be reached once the hall door is open", "[hub][hq][walk]") {
+    LevelLoad r = loadLevelFile(levelPath(kAssets, "kodiak_hub"));
+    REQUIRE(r.clean());
+    LevelData& L = r.level;
+    const glm::vec3 pad = L.spawnPoint("helipad").pos;
+    L.world.resetDoors();
+    for (const float x : {-9.0f, 0.0f, 9.0f})
+        CHECK_FALSE(canWalk(L.world, pad, {x, 0.0f, -54.0f}, {0.0f, -5.0f}, 80.0f));   // the hall door is shut: the doors are sealed away
+    L.world.setDoorOpen(0, true);
+    for (const float x : {-9.0f, 0.0f, 9.0f}) {
+        INFO("door at x " << x);
+        CHECK(canWalk(L.world, pad, {x, 0.0f, -54.0f}, {0.0f, -5.0f}, 80.0f));
+    }
+    // The training yard is reachable too, through its own door.
+    L.world.setDoorOpen(1, true);
+    CHECK(canWalk(L.world, pad, {24.0f, 0.0f, -8.5f}, {0.0f, -5.0f}, 80.0f));
+    // And every named arrival is on its own side of the line: the arrivals from a mission door are in the hall.
+    for (const char* name : {"from_kodiak_island", "from_kodiak_whiteout"}) {
+        INFO(name);
+        const SpawnPoint s = L.spawnPoint(name);
+        CHECK(s.pos.z < -40.0f);
+        CHECK(s.yaw == Approx(glm::radians(180.0f)));   // facing into the hall
+    }
+}
+
+TEST_CASE("Vance briefs you: her prompts greet you at the helipad and in the hall", "[hub][hq][prompts]") {
+    const LevelLoad r = loadLevelFile(levelPath(kAssets, "kodiak_hub"));
+    REQUIRE(r.clean());
+    int vance = 0, atPad = 0, inHall = 0;
+    std::set<std::string> missions;
+    for (const TriggerVolume& t : r.level.triggers) {
+        if (t.action != TriggerAction::Prompt) continue;
+        CHECK(t.text.size() <= 90);
+        if (t.text.rfind("VANCE:", 0) == 0) {
+            ++vance;
+            atPad  += t.min.z > 30.0f;
+            inHall += t.max.z > -30.0f && t.min.z < -20.0f;   // at the hall door, before you go in
+        }
+        for (const char* m : {"ESCAPE", "BLACKOUT", "WHITEOUT"})
+            if (t.text.find(m) != std::string::npos) missions.insert(m);
+    }
+    CHECK(vance >= 2);
+    CHECK(atPad == 1);
+    CHECK(inHall == 1);
+    CHECK(missions == std::set<std::string>{"ESCAPE", "BLACKOUT", "WHITEOUT"});   // each door says which mission it is
 }

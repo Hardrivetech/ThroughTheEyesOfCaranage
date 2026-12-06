@@ -126,7 +126,7 @@ TEST_CASE("The mission ends in a skippable briefing that returns to the hub", "[
     const LevelTransition t = completionTransition(r.level);
     CHECK(t.type == TransitionType::Level);
     CHECK(t.next == "kodiak_hub");
-    CHECK(t.spawn == "from_kodiak_whiteout");
+    CHECK(t.spawn == "helipad");
     CHECK(t.briefing == "whiteout_outro");
 
     const BriefingLoad b = loadBriefingFile(briefingPath(kAssets, "whiteout_outro"));
@@ -166,19 +166,21 @@ TEST_CASE("The hub's new east gate and the pass resolve through the level graph"
     }
     CHECK(back);
     const SpawnPoint home = hub.level.spawnPoint("from_kodiak_whiteout");
-    CHECK(home.pos.x > 16.0f);                              // inside the east side of the plaza, in front of its gate
-    CHECK(home.yaw == Approx(glm::radians(90.0f)));         // facing west, away from the gate
+    CHECK(home.pos.z < -40.0f);                             // inside the briefing hall, in front of its mission door
+    CHECK(home.pos.x == Approx(9.0f));
+    CHECK(home.yaw == Approx(glm::radians(180.0f)));        // facing south, into the hall, away from the door
 
-    // The other three gates are exactly where they were.
+    // The other three gates: the Escape door on the left of the hall, Blackout in the middle, the range in the yard.
     const auto portalTo = [&](const char* level) {
         for (const TriggerVolume& t : hub.level.triggers)
             if (t.action == TriggerAction::Portal && t.target == level) return t;
         FAIL("no portal to " << level);
         return TriggerVolume{};
     };
-    CHECK(portalTo("level01_escape").min == glm::vec3(-2.5f, -1.0f, -57.5f));
+    CHECK(portalTo("level01_escape").min == glm::vec3(-11.5f, -1.0f, -57.5f));
     CHECK(portalTo("kodiak_range").min == glm::vec3(27.0f, -1.0f, -16.9f));
-    CHECK(portalTo("kodiak_island").min == glm::vec3(-29.5f, -1.0f, 22.2f));
+    CHECK(portalTo("kodiak_island").min == glm::vec3(-2.5f, -1.0f, -57.5f));
+    CHECK(portalTo("kodiak_whiteout").min == glm::vec3(6.5f, -1.0f, -57.5f));
 
     for (const char* start : {"kodiak_hub", "kodiak_whiteout", "kodiak_island", "kodiak_range", "level01_escape"}) {
         INFO(start);
@@ -516,8 +518,8 @@ TEST_CASE("The pass ends in a skippable briefing, then the hub, and the mission 
         CHECK(done->completedLevels == std::vector<std::string>{"kodiak_whiteout"});
 
         // Standing in the hub plaza looking at the east gate: it says CLEARED. The island gate does not.
-        const glm::vec3 atPass{10.0f, 1.7f, 25.0f}, towardsPass{1.0f, 0.0f, 0.0f};
-        const glm::vec3 atIsland{-10.0f, 1.7f, 25.0f}, towardsIsland{-1.0f, 0.0f, 0.0f};
+        const glm::vec3 atPass{9.0f, 1.7f, -40.0f}, towardsPass{0.0f, 0.0f, -1.0f};
+        const glm::vec3 atIsland{0.0f, 1.7f, -40.0f}, towardsIsland{0.0f, 0.0f, -1.0f};
         const GameSession::GateView gate = s.gateInView(atPass, towardsPass);
         REQUIRE(gate.valid);
         CHECK(gate.text() == "KODIAK_WHITEOUT");
@@ -663,11 +665,11 @@ TEST_CASE("A save with Operation Whiteout cleared round-trips, and an old save w
         REQUIRE(writeSave(slotPath(1, cfg.saveDir), cleared ? d : old));
         GameSession s{cfg};
         REQUIRE(s.start());
-        const GameSession::GateView pass = s.gateInView({10.0f, 1.7f, 25.0f}, {1.0f, 0.0f, 0.0f});
+        const GameSession::GateView pass = s.gateInView({9.0f, 1.7f, -40.0f}, {0.0f, 0.0f, -1.0f});
         REQUIRE(pass.valid);
         CHECK(pass.text() == "KODIAK_WHITEOUT");
         CHECK(pass.cleared == cleared);
-        CHECK(s.gateInView({-10.0f, 1.7f, 25.0f}, {-1.0f, 0.0f, 0.0f}).cleared);        // the island, in both lists
+        CHECK(s.gateInView({0.0f, 1.7f, -40.0f}, {0.0f, 0.0f, -1.0f}).cleared);        // the island, in both lists
         CHECK(s.isCleared("kodiak_whiteout") == cleared);
         CHECK(s.menuContext(true).canContinue);
     }
@@ -686,10 +688,10 @@ TEST_CASE("A save with Operation Whiteout cleared round-trips, and an old save w
     GameSession s{cfg};
     REQUIRE(s.start());
     CHECK_FALSE(s.isCleared("kodiak_whiteout"));
-    CHECK_FALSE(s.gateInView({10.0f, 1.7f, 25.0f}, {1.0f, 0.0f, 0.0f}).cleared);
+    CHECK_FALSE(s.gateInView({9.0f, 1.7f, -40.0f}, {0.0f, 0.0f, -1.0f}).cleared);
 }
 
-TEST_CASE("The hub's east gate leads into the pass and the pass's gate leads home", "[whiteout][hub][travel]") {
+TEST_CASE("The hub's Whiteout door leads into the pass and the pass's gate leads home", "[whiteout][hub][travel]") {
     Scratch tmp("whiteout_travel");
     SessionConfig cfg;
     cfg.assetDir = kAssets;
@@ -698,9 +700,9 @@ TEST_CASE("The hub's east gate leads into the pass and the pass's gate leads hom
     GameSession s{cfg};
     REQUIRE(s.start());
 
-    // Walk into the glowing east gate: the portal trigger fires, and the session travels where it says.
+    // Walk into the glowing Whiteout door in the briefing hall: the portal trigger fires, and the session travels where it says.
     std::optional<TriggerEvent> portal;
-    for (const TriggerEvent& e : s.triggers.update({28.5f, 0.0f, 25.0f}, [](int) { return 1; }))
+    for (const TriggerEvent& e : s.triggers.update({9.0f, 0.0f, -56.0f}, [](int) { return 1; }))
         if (e.action == TriggerAction::Portal) portal = e;
     REQUIRE(portal.has_value());
     CHECK(portal->target == "kodiak_whiteout");
@@ -709,7 +711,7 @@ TEST_CASE("The hub's east gate leads into the pass and the pass's gate leads hom
     CHECK(s.levelId() == "kodiak_whiteout");
     CHECK(glm::length(s.player.position() - glm::vec3(0.0f, 0.02f, 60.0f)) < 0.5f);
 
-    // The gate at the south end of the pass takes you back to the plaza, facing away from the east gate.
+    // The gate at the south end of the pass takes you back to the briefing hall, in front of the Whiteout door.
     std::optional<TriggerEvent> home;
     for (const TriggerEvent& e : s.triggers.update({0.0f, 0.02f, 80.5f}, [](int) { return 1; }))
         if (e.action == TriggerAction::Portal) home = e;
@@ -717,5 +719,5 @@ TEST_CASE("The hub's east gate leads into the pass and the pass's gate leads hom
     CHECK(home->target == "kodiak_hub");
     CHECK(s.travel(home->target, home->targetSpawn) == PortalResult::Traveled);
     CHECK(s.levelId() == "kodiak_hub");
-    CHECK(glm::length(s.player.position() - glm::vec3(23.0f, 0.0f, 25.0f)) < 0.5f);
+    CHECK(glm::length(s.player.position() - glm::vec3(9.0f, 0.0f, -50.0f)) < 0.5f);
 }

@@ -24,7 +24,7 @@
 # otherwise. Door and sector ids are global, so each include has its own door_offset / sector_offset and a spawn prefix.
 # Format reference: src/game/Level.hpp.
 
-level name=kodiak_whiteout next_level=kodiak_hub next_spawn=from_kodiak_whiteout transition_type=level briefing=whiteout_outro
+level name=kodiak_whiteout next_level=kodiak_hub next_spawn=helipad transition_type=level briefing=whiteout_outro
 environment visibility=320 far=450 shadow=70 snow=1 ambience=outdoor fog=0.80,0.84,0.88
 
 spawn pos=0,0.02,60 yaw=0

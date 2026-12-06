@@ -1,29 +1,36 @@
-# Kodiak Island - staging area. The hub between missions.
+# Kodiak Island HQ - the mission briefing headquarters. The hub between missions.
 #
-# One open outdoor area split into zones linked by doors (no streaming, one level):
-#   landing pad (south)  ->  plaza (middle)  ->  command post (north, door 0)
-#                                            \->  east yard (east, door 1)
-# The doors open by themselves when the player walks up to them (an `enter` trigger
-# with do=open_door). Each mission is a PORTAL: walking into the glowing gate loads another
-# level (do=portal level=<id> [spawn=<name>]).
+# One level, no streaming, with an OUTDOOR half and an INDOOR half:
+#
+#   OUTDOOR   helipad (south, where the helicopter sets you down after a mission)  ->  courtyard (middle: a small
+#             training course of cover, a vault hurdle and a ramp)  ->  training yard (east, door 1, the practice range)
+#   INDOOR    the briefing hall (north, door 0): a tile-floored room with the mission table and three mission doors
+#             (glowing frames) on its back wall: Level 01 - Escape, Operation Blackout (the open island), Operation Whiteout
+#
+# Operations Manager Maya Vance ("Vance") runs the briefings; her prompts greet you at the helipad and in the hall.
+# The doors open by themselves when you walk up to them (an `enter` trigger with do=open_door). Each mission is a PORTAL:
+# walking into a glowing frame loads another level (do=portal level=<id> [spawn=<name>]).
 #
 # Spawns (the places other levels send the player to):
-#   default / from_level01_escape   the landing pad, facing north
-#   from_kodiak_range               the east yard, facing west (away from the gate you came out of)
-#   from_kodiak_island              the plaza's west side, facing east (away from the island gate)
-#   from_kodiak_whiteout            the plaza's east side, facing west (away from the Whiteout gate)
-# Format reference: src/game/Level.hpp. Yaw is in degrees: 0 faces -Z (north), 90 faces -X.
+#   default / helipad / from_level01_escape   the helipad, facing north. Every mission ends with a helicopter pickup that
+#                                             lands you here (the missions' `next_spawn=helipad`)
+#   from_kodiak_range               the training yard, facing west (away from the gate you came out of)
+#   from_kodiak_island              the briefing hall, in front of the Blackout door, facing south
+#   from_kodiak_whiteout            the briefing hall, in front of the Whiteout door, facing south
+# The floors are carved so no two drawn top faces share a plane, and the hall floor is tile so snow cannot settle indoors.
+# Format reference: src/game/Level.hpp. Yaw is in degrees: 0 faces -Z (north), 90 faces -X, 180 faces +Z (south).
 
 level name=kodiak_hub
 environment snow=0.5 ambience=outdoor
 spawn pos=0,0.2,40 yaw=0
 spawn name=from_level01_escape pos=0,0.2,40 yaw=0
+spawn name=helipad pos=0,0.2,40 yaw=0
 spawn name=from_kodiak_range pos=24,0,-8.5 yaw=90
-spawn name=from_kodiak_island pos=-23,0,25 yaw=-90
-spawn name=from_kodiak_whiteout pos=23,0,25 yaw=90
+spawn name=from_kodiak_island pos=0,0,-50 yaw=180
+spawn name=from_kodiak_whiteout pos=9,0,-50 yaw=180
 
 # ---- Ground and the island's outer cliffs -------------------------------------------------
-# The ground is carved around the command post (x -14..14, z -59..-30) so its floor is a different surface (tile)
+# The ground is carved around the briefing hall (x -14..14, z -59..-30) so its floor is a different surface (tile)
 # that does not accumulate snow, and no two top faces overlap.
 block min=-30,-61 max=-14,51 top=0 mat=asphalt_wet
 block min=14,-61 max=31,51 top=0 mat=asphalt_wet
@@ -35,29 +42,29 @@ block min=30,-61 max=31,51 top=7 color=0.18,0.22,0.26 mat=concrete_worn
 block min=-30,50 max=30,51 top=7 color=0.18,0.22,0.26 mat=concrete_worn
 block min=-30,-61 max=30,-60 top=7 color=0.18,0.22,0.26 mat=concrete_worn
 
-# ---- Landing pad (south) --------------------------------------------------------------------
-block min=-8,28 max=8,46 top=0.2 mat=grate_industrial
-block min=-14,30 max=-11,33 top=1.1 color=0.55,0.24,0.12 mat=metal_rusted
-block min=11,36 max=14,39 top=1.4 color=0.55,0.24,0.12 mat=metal_rusted
+# ---- Helipad (south, outdoors): a grated pad with a hazard-striped rim, four glowing corner markers, a windsock mast and a couple of crates ----------
+block min=-10,30 max=10,48 top=0.2 mat=grate_industrial
+block min=-10,29 max=10,30 top=0.15 color=0.45,0.34,0.08 mat=hazard_trim
+block min=-10,48 max=10,49 top=0.15 color=0.45,0.34,0.08 mat=hazard_trim
+block min=-11,30 max=-10,48 top=0.15 color=0.45,0.34,0.08 mat=hazard_trim
+block min=10,30 max=11,48 top=0.15 color=0.45,0.34,0.08 mat=hazard_trim
+block min=-8,32 max=-6,34 top=0.26 base=0.2 color=1.5,1.1,0.35 mat=emissive
+block min=6,32 max=8,34 top=0.26 base=0.2 color=1.5,1.1,0.35 mat=emissive
+block min=-8,44 max=-6,46 top=0.26 base=0.2 color=1.5,1.1,0.35 mat=emissive
+block min=6,44 max=8,46 top=0.26 base=0.2 color=1.5,1.1,0.35 mat=emissive
+block min=-14,32 max=-12,34 top=5 color=0.30,0.30,0.32 mat=steel
+block min=-14,32 max=-12,34 top=5.6 base=5 color=2.4,0.3,0.15 mat=emissive
+block min=-26,40 max=-20,44 top=1.3 color=0.55,0.24,0.12 mat=metal_rusted
+block min=20,40 max=26,44 top=1.5 color=0.12,0.30,0.45 mat=metal_rusted
 
-# ---- Plaza west gate: to the open Kodiak Basin (the decorative frame; the portal trigger is below) ---
-block min=-30,21.4 max=-29,22 top=4.2 color=0.3,2.4,3 mat=portal
-block min=-30,28 max=-29,28.6 top=4.2 color=0.3,2.4,3 mat=portal
-block min=-30,21.4 max=-29,28.6 top=4.8 base=4.2 color=0.3,2.4,3 mat=portal
-
-# ---- Plaza east gate: to Operation Whiteout (the decorative frame; the portal trigger is below) ---
-block min=29,21.4 max=30,22 top=4.2 color=0.3,2.4,3 mat=portal
-block min=29,28 max=30,28.6 top=4.2 color=0.3,2.4,3 mat=portal
-block min=29,21.4 max=30,28.6 top=4.8 base=4.2 color=0.3,2.4,3 mat=portal
-
-# ---- Plaza (middle): cover, a vault hurdle, and a ramp up to a platform ---------------------
+# ---- Courtyard (middle, outdoors): cover, a vault hurdle, and a ramp up to a platform (a small training course) ----------
 block min=-4,-6 max=-1.5,-3.5 top=1.1 color=0.55,0.24,0.12 mat=metal_rusted
 block min=2,2 max=5,4.5 top=1.4 color=0.55,0.24,0.12 mat=metal_rusted
 block min=3,8 max=12,8.7 top=0.9 mat=hazard_trim
 block min=-18,0 max=-12,12 h0=2 h1=0 axis=z mat=grate_industrial
 block min=-20,-10 max=-12,0 top=2 mat=grate_industrial
 
-# ---- Command post (north): south wall with door 0, side and back walls, roof ----------------
+# ---- Briefing hall (north, indoors): south wall with door 0, side and back walls, roof ----------------------------------
 block min=-14,-31 max=-4,-30 top=6 color=0.48,0.48,0.46 mat=concrete_worn
 block min=4,-31 max=14,-30 top=6 color=0.48,0.48,0.46 mat=concrete_worn
 block min=-4,-31 max=4,-30 top=6 base=4.2 color=0.48,0.48,0.46 mat=concrete_worn
@@ -66,15 +73,25 @@ block min=-14,-58 max=-13,-31 top=6 color=0.18,0.22,0.26 mat=metal_rusted
 block min=13,-58 max=14,-31 top=6 color=0.18,0.22,0.26 mat=metal_rusted
 block min=-14,-59 max=14,-58 top=6 color=0.18,0.22,0.26 mat=metal_rusted
 block min=-14,-59 max=14,-30 top=6.8 base=6 color=0.48,0.48,0.46 mat=concrete_worn
-block min=-10,-40 max=-6,-38 top=1 mat=hazard_trim
-block min=6,-40 max=10,-38 top=1 mat=hazard_trim
-block min=-1,-45 max=1,-35 top=5.98 base=5.85 color=3,2.5,1.8 material=emissive
-# Mission gate: ESCAPE (the glowing frame is decoration; the portal trigger is below)
+# the mission table: a steel plinth with a glowing map top, and a wall screen on the west wall
+block min=-4,-46 max=4,-42 top=0.9 color=0.30,0.30,0.32 mat=steel
+block min=-3.4,-45.4 max=3.4,-42.6 top=0.96 base=0.9 color=0.2,1.1,1.5 mat=emissive
+block min=-13,-52 max=-12.8,-38 top=3.6 base=1.4 color=0.15,0.7,1.0 mat=emissive
+block min=-10,-36 max=-6,-34 top=1 mat=hazard_trim
+block min=6,-36 max=10,-34 top=1 mat=hazard_trim
+block min=-1,-40 max=1,-32 top=5.98 base=5.85 color=3,2.5,1.8 material=emissive
+# Mission doors on the back wall (glowing frames; the portal triggers are below): ESCAPE, BLACKOUT, WHITEOUT
+block min=-12.2,-57.5 max=-11.6,-56.5 top=4.2 color=0.3,2.4,3 mat=portal
+block min=-6.4,-57.5 max=-5.8,-56.5 top=4.2 color=0.3,2.4,3 mat=portal
+block min=-12.2,-57.5 max=-5.8,-56.5 top=4.8 base=4.2 color=0.3,2.4,3 mat=portal
 block min=-3.2,-57.5 max=-2.6,-56.5 top=4.2 color=0.3,2.4,3 mat=portal
 block min=2.6,-57.5 max=3.2,-56.5 top=4.2 color=0.3,2.4,3 mat=portal
 block min=-3.2,-57.5 max=3.2,-56.5 top=4.8 base=4.2 color=0.3,2.4,3 mat=portal
+block min=5.8,-57.5 max=6.4,-56.5 top=4.2 color=0.3,2.4,3 mat=portal
+block min=11.6,-57.5 max=12.2,-56.5 top=4.2 color=0.3,2.4,3 mat=portal
+block min=5.8,-57.5 max=12.2,-56.5 top=4.8 base=4.2 color=0.3,2.4,3 mat=portal
 
-# ---- East yard: west wall with door 1, north and south walls --------------------------------
+# ---- Training yard (east, outdoors): west wall with door 1, north and south walls --------------------------------
 block min=16,-30 max=17,-10 top=5 color=0.48,0.48,0.46 mat=concrete_worn
 block min=16,-4 max=17,0 top=5 color=0.48,0.48,0.46 mat=concrete_worn
 block min=16,-10 max=17,-4 top=5 base=4.2 color=0.48,0.48,0.46 mat=concrete_worn
@@ -82,20 +99,23 @@ block min=16,-10 max=17,-4 top=4.2 mat=hazard_trim visible=0 door=1
 block min=16,-31 max=30,-30 top=5 color=0.48,0.48,0.46 mat=concrete_worn
 block min=16,0 max=30,1 top=5 color=0.48,0.48,0.46 mat=concrete_worn
 block min=19,-24 max=22,-22 top=1.1 color=0.55,0.24,0.12 mat=metal_rusted
-# Mission gate: PROVING GROUND (practice range)
+# Gate: PROVING GROUND (practice range)
 block min=28.6,-17.5 max=29.6,-16.9 top=4.2 color=0.3,2.4,3 mat=portal
 block min=28.6,-13.1 max=29.6,-12.5 top=4.2 color=0.3,2.4,3 mat=portal
 block min=28.6,-17.5 max=29.6,-12.5 top=4.8 base=4.2 color=0.3,2.4,3 mat=portal
 
 # ---- Lights ----------------------------------------------------------------------------------
 light pos=0,7,40 color=9,8,6 radius=24
+light pos=-13,6,34 color=9,2,1.2 radius=14
 light pos=0,7,10 color=9,8,6 radius=26
 light pos=-14,7,-12 color=8,7,5 radius=22
 light pos=0,5,-40 color=9,7.4,5.4 radius=20
-light pos=0,3.5,-55 color=2,9,11 radius=14
+light pos=-9,3.5,-53 color=2,9,11 radius=12
+light pos=0,3.5,-53 color=2,9,11 radius=12
+light pos=9,3.5,-53 color=2,9,11 radius=12
+light pos=0,2.2,-44 color=2,8,10 radius=10
 light pos=23,4.5,-9 color=9,8,6 radius=20
 light pos=27,3.5,-15 color=2,9,11 radius=12
-light pos=27,3.5,25 color=2,9,11 radius=12
 
 # ---- Pickups for the yard ----------------------------------------------------------------------
 pickup kind=barrel pos=21,0.45,-18
@@ -108,11 +128,11 @@ trigger when=enter min=-6,-1,-37 max=6,4,-32 do=open_door door=0
 trigger when=enter min=10,-1,-12 max=15,4,-2 do=open_door door=1
 trigger when=enter min=18,-1,-12 max=22,4,-2 do=open_door door=1
 
-# ---- Mission gates (portals) ---------------------------------------------------------------------
-trigger when=enter min=-2.5,-1,-57.5 max=2.5,4,-55 do=portal level=level01_escape
+# ---- Mission doors (portals) ---------------------------------------------------------------------
+trigger when=enter min=-11.5,-1,-57.5 max=-6.5,4,-55 do=portal level=level01_escape
+trigger when=enter min=-2.5,-1,-57.5 max=2.5,4,-55 do=portal level=kodiak_island spawn=from_kodiak_hub
+trigger when=enter min=6.5,-1,-57.5 max=11.5,4,-55 do=portal level=kodiak_whiteout spawn=from_kodiak_hub
 trigger when=enter min=27,-1,-16.9 max=29.9,4,-13.1 do=portal level=kodiak_range
-trigger when=enter min=-29.5,-1,22.2 max=-27.5,4,27.8 do=portal level=kodiak_island spawn=from_kodiak_hub
-trigger when=enter min=27.5,-1,22.2 max=29.5,4,27.8 do=portal level=kodiak_whiteout spawn=from_kodiak_hub
 
 # ---- Checkpoints: one per zone ---------------------------------------------------------------------
 trigger when=enter min=-9,-1,27 max=9,3,47 do=checkpoint point=0,0.2,40
@@ -120,10 +140,11 @@ trigger when=enter min=-12,-1,-8 max=12,3,12 do=checkpoint point=0,0,0
 trigger when=enter min=-13,-1,-56 max=13,3,-32 do=checkpoint point=0,0,-50
 trigger when=enter min=18,-1,-28 max=29,3,-2 do=checkpoint point=22,0,-8.5
 
-# ---- Prompts ---------------------------------------------------------------------------------------
-trigger when=enter min=-9,-1,36 max=9,4,47 do=prompt time=7 text="KODIAK ISLAND - STAGING AREA. HEAD NORTH."
-trigger when=enter min=-12,-1,12 max=12,4,26 do=prompt time=8 text="THE COMMAND POST (NORTH) AND THE EAST YARD LEAD TO MISSIONS"
-trigger when=enter min=-6,-1,-52 max=6,4,-44 do=prompt time=9 text="WALK INTO THE GATE TO REPLAY LEVEL 01 - ESCAPE"
-trigger when=enter min=-26,-1,18 max=-18,4,32 do=prompt time=9 text="THE WEST GATE LEADS TO KODIAK BASIN - THE OPEN ISLAND"
-trigger when=enter min=18,-1,18 max=26,4,32 do=prompt time=9 text="THE EAST GATE LEADS TO OPERATION WHITEOUT - A BLIZZARD PASS WITH HEAVY TROOPERS"
+# ---- Prompts: Vance briefs you ---------------------------------------------------------------------
+trigger when=enter min=-9,-1,36 max=9,4,47 do=prompt time=8 text="VANCE: WELCOME TO KODIAK HQ. THE BRIEFING HALL IS NORTH. HEAD IN WHEN YOU ARE READY"
+trigger when=enter min=-12,-1,12 max=12,4,26 do=prompt time=8 text="THE BRIEFING HALL IS NORTH. THE TRAINING YARD (EAST) HAS THE PRACTICE RANGE"
+trigger when=enter min=-12,-1,-29 max=12,4,-22 do=prompt time=9 text="VANCE: PICK A MISSION DOOR ON THE BACK WALL. EACH GLOWING FRAME IS A WAY OUT"
+trigger when=enter min=-12,-1,-54 max=-6,4,-47 do=prompt time=9 text="LEVEL 01 - ESCAPE: REPLAY THE OPENING. WALK INTO THE FRAME"
+trigger when=enter min=-3,-1,-54 max=3,4,-47 do=prompt time=9 text="OPERATION BLACKOUT: SILENCE THE RADAR STATION ON KODIAK ISLAND"
+trigger when=enter min=6,-1,-54 max=12,4,-47 do=prompt time=9 text="OPERATION WHITEOUT: BREAK THE ROADBLOCK IN THE MOUNTAIN PASS"
 trigger when=enter min=20,-1,-17 max=26,4,-13 do=prompt time=9 text="WALK INTO THE GATE FOR THE PROVING GROUND (PRACTICE RANGE)"

@@ -869,7 +869,7 @@ TEST_CASE("The mission ends in a skippable briefing, then the hub, and the missi
     const LevelTransition t = completionTransition(r.level);
     CHECK(t.type == TransitionType::Level);
     CHECK(t.next == "kodiak_hub");
-    CHECK(t.spawn == "from_kodiak_island");
+    CHECK(t.spawn == "helipad");                       // the pickup helicopter sets you down on the HQ helipad
     CHECK(t.briefing == "island_outro");
 
     // The briefing loads without a complaint, has a few beats, and every image it names exists.
@@ -1320,9 +1320,9 @@ TEST_CASE("The hub shows the island as cleared after the mission, and not before
     cfg.firstLevel = "kodiak_hub";
     GameSession s{cfg};
     REQUIRE(s.start());
-    // In the hub's plaza, 18 m from each gate and facing it: the escape gate to the north, the island gate to the west.
-    const glm::vec3 atEscape{0.0f, 1.7f, -38.0f}, towardsEscape{0.0f, 0.0f, -1.0f};
-    const glm::vec3 atIsland{-10.0f, 1.7f, 25.0f}, towardsIsland{-1.0f, 0.0f, 0.0f};
+    // In the HQ briefing hall, 15 m from each mission door and facing it (north): Escape on the left, Blackout in the middle.
+    const glm::vec3 atEscape{-9.0f, 1.7f, -40.0f}, towardsEscape{0.0f, 0.0f, -1.0f};
+    const glm::vec3 atIsland{0.0f, 1.7f, -40.0f}, towardsIsland{0.0f, 0.0f, -1.0f};
 
     GameSession::GateView escape = s.gateInView(atEscape, towardsEscape), island = s.gateInView(atIsland, towardsIsland);
     REQUIRE(escape.valid);

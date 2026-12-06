@@ -24,7 +24,7 @@
 # Door and sector ids are global, so each include gets its own door_offset / sector_offset and a prefix for its spawns.
 # Format reference: src/game/Level.hpp.
 
-level name=kodiak_island next_level=kodiak_hub next_spawn=from_kodiak_island transition_type=level briefing=island_outro
+level name=kodiak_island next_level=kodiak_hub next_spawn=helipad transition_type=level briefing=island_outro
 environment visibility=1100 far=1500 shadow=90 snow=0.7 ambience=outdoor
 
 spawn pos=0,0,60 yaw=0
