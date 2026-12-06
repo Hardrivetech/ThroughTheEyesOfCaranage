@@ -3,6 +3,7 @@
 
 #include "core/PostFx.hpp"
 #include "game/HudState.hpp"
+#include "game/Hud.hpp"
 #include "ui/Menu.hpp"
 
 #include <algorithm>
@@ -858,4 +859,236 @@ TEST_CASE("The menus draw something for every state", "[menu][hud]") {
     (void)paused.update(nav(), kAspect);
     paused.draw(out);
     CHECK(out.size() > 20);
+}
+
+
+// ---------------------------------------------------------------------------
+// The objective marker: the rules
+// ---------------------------------------------------------------------------
+
+TEST_CASE("wrapPi gives the shortest turn, across the +-pi seam", "[hud][marker]") {
+    CHECK(wrapPi(0.0f) == 0.0f);
+    CHECK(wrapPi(1.0f) == Approx(1.0f));
+    CHECK(wrapPi(-1.0f) == Approx(-1.0f));
+    CHECK(wrapPi(kPi) == Approx(kPi));
+    CHECK(wrapPi(-kPi) == Approx(kPi));                       // pi and -pi are the same direction: always pi
+    CHECK(wrapPi(kPi + 0.1f) == Approx(-kPi + 0.1f).margin(1e-5f));    // just past the seam comes out the other side
+    CHECK(wrapPi(-kPi - 0.1f) == Approx(kPi - 0.1f).margin(1e-5f));
+    CHECK(wrapPi(3.0f * kPi) == Approx(kPi));
+    CHECK(wrapPi(2.0f * kPi + 0.25f) == Approx(0.25f).margin(1e-5f));
+    CHECK(wrapPi(-6.0f * kPi - 0.25f) == Approx(-0.25f).margin(1e-4f));
+    for (const float a : {0.3f, 2.9f, -2.9f, 12.0f, -40.0f, 1000.0f, -123456.0f}) {
+        const float w = wrapPi(a);
+        CHECK(w > -kPi);
+        CHECK(w <= kPi);
+        CHECK(std::sin(w) == Approx(std::sin(a)).margin(1e-2f * std::max(1.0f, std::abs(a) * 1e-4f)));   // same direction
+    }
+    CHECK(wrapPi(std::numeric_limits<float>::quiet_NaN()) == 0.0f);
+    CHECK(wrapPi(std::numeric_limits<float>::infinity()) == 0.0f);
+}
+
+TEST_CASE("the bearing is relative to where the player faces, positive on the right", "[hud][marker]") {
+    const glm::vec3 me{10.0f, 1.7f, 20.0f};
+    // Facing -Z (yaw 0), objectives 100 m away in each direction.
+    const auto at = [&](float dx, float dz, float yaw = 0.0f) { return objectiveMarker(me, yaw, me + glm::vec3(dx, 0.0f, dz), 0.0f); };
+    const ObjectiveMarker ahead = at(0, -100), right = at(100, 0), left = at(-100, 0), behind = at(0, 100);
+    for (const ObjectiveMarker& m : {ahead, right, left, behind}) {
+        REQUIRE(m.visible);
+        CHECK(m.distance == Approx(100.0f));
+    }
+    CHECK(ahead.bearing == Approx(0.0f).margin(1e-5f));
+    CHECK(right.bearing == Approx(kPi / 2.0f));
+    CHECK(left.bearing == Approx(-kPi / 2.0f));
+    CHECK(std::abs(behind.bearing) == Approx(kPi));
+
+    // Diagonals, and distance on the ground only: height does not count.
+    CHECK(at(100, -100).bearing == Approx(kPi / 4.0f));
+    CHECK(at(-100, -100).bearing == Approx(-kPi / 4.0f));
+    const ObjectiveMarker high = objectiveMarker(me, 0.0f, me + glm::vec3(30.0f, 500.0f, -40.0f), 0.0f);
+    CHECK(high.distance == Approx(50.0f));
+
+    // Turning to face the objective brings the bearing to zero (yaw +pi/2 faces -X).
+    CHECK(at(-100, 0, kPi / 2.0f).bearing == Approx(0.0f).margin(1e-5f));
+    CHECK(at(0, -100, kPi / 2.0f).bearing == Approx(kPi / 2.0f));     // facing -X, -Z is on the right
+    CHECK(at(0, 100, kPi).bearing == Approx(0.0f).margin(1e-5f));     // facing +Z
+}
+
+TEST_CASE("the bearing wraps cleanly across the seam behind the player, and for any yaw", "[hud][marker]") {
+    const glm::vec3 me{0.0f, 0.0f, 0.0f};
+    // An objective just either side of straight behind: one bearing is just under +pi, the other just over -pi,
+    // and they are close together as angles even though they are far apart as numbers.
+    const ObjectiveMarker a = objectiveMarker(me, 0.0f, {-3.0f, 0.0f, 100.0f}, 0.0f);   // a little to the left of behind
+    const ObjectiveMarker b = objectiveMarker(me, 0.0f, {3.0f, 0.0f, 100.0f}, 0.0f);    // a little to the right of behind
+    REQUIRE(a.visible);
+    REQUIRE(b.visible);
+    CHECK(a.bearing < -3.0f);
+    CHECK(b.bearing > 3.0f);
+    CHECK(std::abs(wrapPi(a.bearing - b.bearing)) < 0.1f);
+    CHECK(a.bearing > -kPi);
+    CHECK(b.bearing <= kPi);
+
+    // A vehicle's yaw is not wrapped: any number of turns gives the same answer as the wrapped yaw.
+    const glm::vec3 obj{40.0f, 0.0f, -70.0f};
+    const float base = objectiveMarker(me, 0.7f, obj, 0.0f).bearing;
+    for (const float turns : {-5.0f, -1.0f, 1.0f, 3.0f, 40.0f})
+        CHECK(objectiveMarker(me, 0.7f + turns * 2.0f * kPi, obj, 0.0f).bearing == Approx(base).margin(2e-3f));
+    for (float yaw = -20.0f; yaw < 20.0f; yaw += 0.37f) {                // always inside (-pi, pi]
+        const ObjectiveMarker m = objectiveMarker(me, yaw, obj, 0.0f);
+        CHECK(m.bearing > -kPi);
+        CHECK(m.bearing <= kPi);
+    }
+}
+
+TEST_CASE("no marker for a zero distance, a direction-less overhead, or a bad number; never NaN", "[hud][marker]") {
+    const glm::vec3 me{5.0f, 1.7f, -5.0f};
+    const float nan = std::numeric_limits<float>::quiet_NaN(), inf = std::numeric_limits<float>::infinity();
+    const auto hiddenAndClean = [](const ObjectiveMarker& m) {
+        CHECK_FALSE(m.visible);
+        CHECK(m.bearing == 0.0f);                                     // not NaN, not garbage
+        CHECK(m.distance == 0.0f);
+    };
+    hiddenAndClean(objectiveMarker(me, 0.3f, me, 0.0f));                                      // right on top
+    hiddenAndClean(objectiveMarker(me, 0.3f, me + glm::vec3(0.0f, 50.0f, 0.0f), 0.0f));       // straight above: no direction
+    hiddenAndClean(objectiveMarker(me, 0.3f, me + glm::vec3(0.2f, 0.0f, 0.1f), 0.0f));        // a few centimetres
+    hiddenAndClean(objectiveMarker({nan, 0.0f, 0.0f}, 0.0f, {1.0f, 0.0f, 1.0f}, 0.0f));
+    hiddenAndClean(objectiveMarker(me, 0.0f, {nan, 0.0f, 10.0f}, 0.0f));
+    hiddenAndClean(objectiveMarker(me, 0.0f, {10.0f, 0.0f, inf}, 0.0f));
+    hiddenAndClean(objectiveMarker(me, nan, {10.0f, 0.0f, 10.0f}, 0.0f));
+    hiddenAndClean(objectiveMarker(me, inf, {10.0f, 0.0f, 10.0f}, 0.0f));
+    CHECK(objectiveMarker(me, 0.0f, me + glm::vec3(10.0f, 0.0f, 0.0f), 0.0f).visible);        // control
+    CHECK(objectiveMarker(me, 0.0f, me + glm::vec3(1.0f, 0.0f, 0.0f), 0.0f).visible);         // close, but it has a direction
+}
+
+TEST_CASE("the marker steps aside once the player is inside the objective's area", "[hud][marker]") {
+    const glm::vec3 me{0.0f, 0.0f, 0.0f};
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    CHECK(objectiveMarker(me, 0.0f, {0.0f, 0.0f, -100.0f}, 40.0f).visible);        // outside
+    CHECK(objectiveMarker(me, 0.0f, {0.0f, 0.0f, -40.1f}, 40.0f).visible);         // just outside
+    CHECK_FALSE(objectiveMarker(me, 0.0f, {0.0f, 0.0f, -39.9f}, 40.0f).visible);   // just inside: the sector counter takes over
+    CHECK_FALSE(objectiveMarker(me, 0.0f, {0.0f, 0.0f, -40.0f}, 40.0f).visible);   // on the edge counts as inside
+    CHECK(objectiveMarker(me, 0.0f, {0.0f, 0.0f, -5.0f}, nan).visible);            // a bad radius means none, not "always hidden"
+    CHECK(objectiveMarker(me, 0.0f, {0.0f, 0.0f, -5.0f}, -3.0f).visible);
+}
+
+TEST_CASE("the marker is hidden when driving, dead, in a menu or a briefing, finishing the level, or with no objective", "[hud][marker]") {
+    const glm::vec3 me{0.0f, 0.0f, 0.0f}, obj{0.0f, 0.0f, -100.0f};
+    CHECK(objectiveMarker(me, 0.0f, obj, 10.0f, MarkerContext{}).visible);          // control: all clear
+    const auto with = [&](auto setter) {
+        MarkerContext c;
+        setter(c);
+        return objectiveMarker(me, 0.0f, obj, 10.0f, c);
+    };
+    for (const ObjectiveMarker& m : {with([](MarkerContext& c) { c.driving = true; }),
+                                     with([](MarkerContext& c) { c.dead = true; }),
+                                     with([](MarkerContext& c) { c.menuOpen = true; }),
+                                     with([](MarkerContext& c) { c.briefing = true; }),
+                                     with([](MarkerContext& c) { c.levelComplete = true; }),
+                                     with([](MarkerContext& c) { c.hasObjective = false; })}) {
+        CHECK_FALSE(m.visible);
+        CHECK(m.distance == 0.0f);
+    }
+    // Several at once, and the default context shows it.
+    CHECK_FALSE(with([](MarkerContext& c) { c.driving = true; c.dead = true; c.menuOpen = true; }).visible);
+    CHECK(objectiveMarker(me, 0.0f, obj, 10.0f).visible);
+}
+
+// ---------------------------------------------------------------------------
+// The objective marker and the gate prompt: the drawing
+// ---------------------------------------------------------------------------
+
+namespace {
+
+std::vector<OverlayRect> drawMarker(float bearing, float distance, bool visible = true) {
+    ObjectiveMarker m;
+    m.visible = visible;
+    m.bearing = bearing;
+    m.distance = distance;
+    std::vector<OverlayRect> out;
+    Hud::objectiveMarker(m, kAspect, out);
+    return out;
+}
+
+float meanCentreX(const std::vector<OverlayRect>& v) {
+    float s = 0.0f;
+    for (const OverlayRect& r : v) s += (r.min.x + r.max.x) * 0.5f;
+    return s / static_cast<float>(v.size());
+}
+
+} // namespace
+
+TEST_CASE("the marker draws nothing when hidden, and stays on screen when shown", "[hud][marker][draw]") {
+    CHECK(drawMarker(0.0f, 100.0f, false).empty());
+    for (const float bearing : {0.0f, 0.5f, -0.5f, 1.5f, -1.5f, 2.5f, -2.5f, kPi}) {
+        const auto rects = drawMarker(bearing, 250.0f);
+        INFO("bearing " << bearing);
+        REQUIRE_FALSE(rects.empty());
+        for (const OverlayRect& r : rects) {
+            CHECK(r.min.x <= r.max.x);
+            CHECK(r.min.y <= r.max.y);
+            CHECK(std::abs(r.min.x) <= 1.0f);
+            CHECK(std::abs(r.max.x) <= 1.0f);
+            CHECK(r.min.y >= -1.0f);
+            CHECK(r.max.y <= 1.0f);
+        }
+    }
+}
+
+TEST_CASE("the marker slides along the strip with the bearing, and arrows at the edge when behind", "[hud][marker][draw]") {
+    const float left = meanCentreX(drawMarker(-0.9f, 200.0f)), mid = meanCentreX(drawMarker(0.0f, 200.0f)),
+                right = meanCentreX(drawMarker(0.9f, 200.0f));
+    CHECK(left < mid - 0.0003f);
+    CHECK(right > mid + 0.0003f);
+    CHECK(left - mid == Approx(-(right - mid)).margin(2e-4f));            // mirror images of each other
+
+    // Past 90 degrees it stops at the edge instead of leaving the strip, and an arrow tells which way to turn.
+    const auto atEdge = drawMarker(1.6f, 200.0f), further = drawMarker(3.0f, 200.0f), onStrip = drawMarker(1.5f, 200.0f);
+    CHECK(meanCentreX(atEdge) == Approx(meanCentreX(further)).margin(0.002f));
+    CHECK(atEdge.size() > onStrip.size());                                // the arrow glyph's rects
+    CHECK(meanCentreX(drawMarker(-3.0f, 200.0f)) < 0.0f);
+    CHECK(meanCentreX(drawMarker(3.0f, 200.0f)) > 0.0f);
+}
+
+TEST_CASE("the distance is drawn as digits, and drawing reuses the buffer it is given", "[hud][marker][draw]") {
+    CHECK(drawMarker(0.0f, 1234.0f).size() > drawMarker(0.0f, 7.0f).size());      // more digits, more glyph rects
+    // The visible digits (the text in front of its shadow) are there: they carry the marker's text alpha of 0.95.
+    const auto digits = [](const std::vector<OverlayRect>& v) {
+        return std::count_if(v.begin(), v.end(), [](const OverlayRect& r) { return r.color.a == 0.95f; });
+    };
+    CHECK(digits(drawMarker(0.0f, 1234.0f)) > digits(drawMarker(0.0f, 7.0f)));
+    CHECK(digits(drawMarker(0.0f, 7.0f)) >= 3);                                   // "7 M" is a few glyph runs at least
+    CHECK(drawMarker(0.0f, 99999.0f).size() >= drawMarker(0.0f, 12.0f).size());
+    CHECK_FALSE(drawMarker(0.0f, 5.0e9f).empty());                                // an absurd distance is clamped, not a crash
+
+    ObjectiveMarker m;
+    m.visible = true;
+    m.bearing = 2.0f;
+    m.distance = 4321.0f;
+    std::vector<OverlayRect> out;
+    out.reserve(4096);
+    const OverlayRect* storage = out.data();
+    for (int frame = 0; frame < 100; ++frame) {
+        out.clear();
+        Hud::objectiveMarker(m, kAspect, out);
+        Hud::gate("KODIAK_ISLAND", true, kAspect, out);
+    }
+    CHECK(out.data() == storage);                                         // never grew past what was reserved
+    CHECK(out.capacity() == 4096);
+}
+
+TEST_CASE("the gate prompt names the level and adds [CLEARED] only for a cleared one", "[hud][gate][draw]") {
+    std::vector<OverlayRect> none, open, cleared;
+    Hud::gate("", true, kAspect, none);
+    Hud::gate("KODIAK_ISLAND", false, kAspect, open);
+    Hud::gate("KODIAK_ISLAND", true, kAspect, cleared);
+    CHECK(none.empty());
+    REQUIRE_FALSE(open.empty());
+    CHECK(cleared.size() > open.size());                                  // the extra [CLEARED] line
+    for (const auto* v : {&open, &cleared})
+        for (const OverlayRect& r : *v) {
+            CHECK(r.min.x <= r.max.x);
+            CHECK(std::abs(r.min.x) <= 1.0f);
+            CHECK(std::abs(r.max.x) <= 1.0f);
+            CHECK(std::abs(r.min.y) <= 1.0f);
+            CHECK(std::abs(r.max.y) <= 1.0f);
+        }
 }

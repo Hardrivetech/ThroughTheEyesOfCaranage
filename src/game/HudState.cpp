@@ -97,6 +97,34 @@ SeizeHud seizeHud(bool holdingEnemy, bool staggeredInReach, float shieldHp, floa
     return h;
 }
 
+float wrapPi(float angle) {
+    if (!std::isfinite(angle)) return 0.0f;
+    constexpr float kPi = std::numbers::pi_v<float>;
+    float a = std::remainder(angle, 2.0f * kPi);   // (-pi, pi]
+    if (a <= -kPi) a += 2.0f * kPi;                // remainder can return exactly -pi: that is +pi
+    return a;
+}
+
+ObjectiveMarker objectiveMarker(const glm::vec3& playerPos, float yaw, const glm::vec3& objectivePos,
+                                float arriveRadius, const MarkerContext& ctx) {
+    ObjectiveMarker m;
+    if (!ctx.hasObjective || ctx.driving || ctx.dead || ctx.menuOpen || ctx.briefing || ctx.levelComplete) return m;
+    const glm::vec2 rel{objectivePos.x - playerPos.x, objectivePos.z - playerPos.z};
+    if (!std::isfinite(rel.x) || !std::isfinite(rel.y) || !std::isfinite(yaw)) return m;
+
+    const float dist = std::sqrt(rel.x * rel.x + rel.y * rel.y);
+    constexpr float kMinDirection = 0.5f;                       // closer than this there is no direction to speak of
+    if (dist < kMinDirection || dist <= (std::isfinite(arriveRadius) ? arriveRadius : 0.0f)) return m;
+
+    // The compass heading of the objective in the same convention as the camera yaw (forward = (-sin, -cos)),
+    // and the way the player faces; the difference, wrapped, is how far round to turn. Positive = to the right.
+    const float heading = std::atan2(-rel.x, -rel.y);
+    m.visible  = true;
+    m.bearing  = wrapPi(yaw - heading);
+    m.distance = dist;
+    return m;
+}
+
 VehicleHud vehicleHud(bool driving, bool canEnter, VehicleType type, float speed, float cruiseSpeed, float boostSpeed,
                       float boost01, bool boosting, bool boostLocked) {
     const auto clean = [](float v) { return std::isfinite(v) && v > 0.0f ? v : 0.0f; };

@@ -1219,6 +1219,16 @@ int main() {
                         Hud::momentum(momentumGauge(player.horizontalSpeed()), renderer::aspect(), overlay);
                     }
                     Hud::vehicle(vh, grabKey, renderer::aspect(), overlay);
+                    // The objective marker and the mission gate under the crosshair: values from the session, rules in
+                    // HudState (a marker is derived from the live state each frame, so a load resets it by itself).
+                    {
+                        const GameSession::ObjectiveTarget ot = session.objective();
+                        const MarkerContext mc{ot.valid, drv != nullptr, health.dead, menu.active(), briefing.active(), levelComplete};
+                        Hud::objectiveMarker(objectiveMarker(player.position(), worldYaw(), ot.pos, ot.radius, mc), renderer::aspect(), overlay);
+                        if (!drv && !levelComplete)
+                            if (const GameSession::GateView gv = session.gateInView(eyeP, camera.orientation({0.0f, 0.0f}) * glm::vec3(0.0f, 0.0f, -1.0f)); gv.valid)
+                                Hud::gate(gv.text(), gv.cleared, renderer::aspect(), overlay);
+                    }
                     Hud::damageArcs(damageArcs.arcs(), renderer::aspect(), overlay);
                     if (!drv) Hud::crosshairWarning(crosshairWarning(health.health, sp.time), renderer::aspect(), overlay);
                 }

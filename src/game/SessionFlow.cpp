@@ -3,6 +3,8 @@
 #include "core/Log.hpp"
 
 #include <algorithm>
+#include <cctype>
+#include <cmath>
 #include <format>
 #include <utility>
 
@@ -172,19 +174,75 @@ const ui::MenuContext& GameSession::menuContext(bool fresh) {
 }
 
 int GameSession::hudSector() const {
-    const std::vector<int> pending = triggers.pendingSectors();
-    if (pending.empty()) return -1;
+    const int first = triggers.activeSector();
+    if (first < 0) return -1;                       // nothing unfinished
     int   best = -1;
     float bestDist = kEngageRadius;
     const glm::vec3 at = player.position();
     const auto targets = combat.targets();
     for (const Enemy& e : enemies.enemies()) {
         if (e.sector < 0 || e.target >= targets.size() || !targets[e.target].alive()) continue;
-        if (std::find(pending.begin(), pending.end(), e.sector) == pending.end()) continue;
+        if (!triggers.sectorPending(e.sector)) continue;
         const float d = glm::length(targets[e.target].center - at);
         if (d < bestDist) { bestDist = d; best = e.sector; }
     }
-    return best >= 0 ? best : pending.front();
+    return best >= 0 ? best : first;
+}
+
+GameSession::ObjectiveTarget GameSession::objective() const {
+    ObjectiveTarget t;
+    t.sector = triggers.activeSector();
+    if (t.sector < 0) return t;
+    const auto targets = combat.targets();
+    // The centre of the living guards; if every one is down (the trigger has not fired yet) the centre of them all.
+    for (const bool aliveOnly : {true, false}) {
+        glm::vec3 sum{0.0f};
+        int n = 0;
+        for (const Enemy& e : enemies.enemies()) {
+            if (e.sector != t.sector || e.target >= targets.size()) continue;
+            if (aliveOnly && !targets[e.target].alive()) continue;
+            sum += targets[e.target].center;
+            ++n;
+        }
+        if (n == 0) continue;
+        t.pos = sum / static_cast<float>(n);
+        float far = 0.0f;
+        for (const Enemy& e : enemies.enemies()) {
+            if (e.sector != t.sector || e.target >= targets.size()) continue;
+            if (aliveOnly && !targets[e.target].alive()) continue;
+            far = std::max(far, glm::length(glm::vec2(targets[e.target].center.x - t.pos.x, targets[e.target].center.z - t.pos.z)));
+        }
+        t.radius = std::max(kMinObjectiveRadius, far + 8.0f);
+        t.valid = true;
+        return t;
+    }
+    t.sector = -1;                                  // a sector with no enemies has nothing to point at
+    return t;
+}
+
+GameSession::GateView GameSession::gateInView(const glm::vec3& eye, const glm::vec3& forward) const {
+    GateView g;
+    const float flen = glm::length(forward);
+    if (!std::isfinite(flen) || flen < 1e-4f || !std::isfinite(eye.x + eye.y + eye.z)) return g;
+    const glm::vec3 dir = forward / flen;
+    float best = kGateReach;
+    const TriggerVolume* pick = nullptr;
+    for (const TriggerVolume& t : triggers.volumes()) {
+        if (t.action != TriggerAction::Portal) continue;
+        const glm::vec3 to = (t.min + t.max) * 0.5f - eye;
+        const float d = glm::length(to);
+        if (d > best || d < 1e-3f) continue;
+        if (glm::dot(dir, to / d) < kGateCone) continue;
+        best = d;
+        pick = &t;
+    }
+    if (!pick) return g;
+    g.valid = true;
+    g.cleared = isCleared(pick->target);
+    const std::size_t n = std::min(pick->target.size(), g.label.size());
+    for (std::size_t i = 0; i < n; ++i) g.label[i] = static_cast<char>(std::toupper(static_cast<unsigned char>(pick->target[i])));
+    g.length = n;
+    return g;
 }
 
 // ---- menu actions ------------------------------------------------------------------------------

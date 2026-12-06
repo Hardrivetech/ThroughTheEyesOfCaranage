@@ -906,3 +906,171 @@ TEST_CASE("SessionFlow stays headless", "[session][headless]") {
             CHECK(text.find(banned) == std::string::npos);
     }
 }
+
+
+// ---------------------------------------------------------------------------
+// Hub gates: what a mission gate says when looked at
+// ---------------------------------------------------------------------------
+
+namespace {
+
+// A hub with two mission gates, 17.5 m ahead of (0, 1.7, -10) when facing -Z: "level01_escape" and "other_mission".
+constexpr const char* kGateHub =
+    "level name=hub\n"
+    "spawn pos=0,0,40 yaw=0\n"
+    "block min=-60,-60 max=60,60 top=0\n"
+    "trigger when=enter min=-3,-1,-30 max=3,4,-25 do=portal level=level01_escape\n"
+    "trigger when=enter min=20,-1,-30 max=26,4,-25 do=portal level=other_mission spawn=gate\n"
+    "trigger when=enter min=-3,-1,-1 max=3,4,1 do=checkpoint point=0,0,0\n";
+
+SessionConfig gateConfig(const Sandbox& sb) {
+    sb.level(kHub, kGateHub);
+    SessionConfig c = sb.config();
+    c.firstLevel = kHub;
+    return c;
+}
+
+const glm::vec3 kEye{0.0f, 1.7f, -10.0f}, kEyeOther{23.0f, 1.7f, -10.0f}, kFacing{0.0f, 0.0f, -1.0f};
+
+} // namespace
+
+TEST_CASE("a mission gate in view is named in capitals, and cleared only when its level is in the progress list", "[session][gate]") {
+    Sandbox sb("gate_view", false);
+    GameSession s{gateConfig(sb)};
+    started(s);
+
+    const GameSession::GateView g = s.gateInView(kEye, kFacing);
+    REQUIRE(g.valid);
+    CHECK(g.text() == "LEVEL01_ESCAPE");
+    CHECK_FALSE(g.cleared);
+    const GameSession::GateView other = s.gateInView(kEyeOther, kFacing);
+    REQUIRE(other.valid);
+    CHECK(other.text() == "OTHER_MISSION");
+    CHECK_FALSE(other.cleared);
+
+    s.progress.complete(kFirst);                       // finishing a mission marks exactly its own gate
+    CHECK(s.isCleared(kFirst));
+    CHECK_FALSE(s.isCleared("other_mission"));
+    CHECK(s.gateInView(kEye, kFacing).cleared);
+    CHECK_FALSE(s.gateInView(kEyeOther, kFacing).cleared);
+    s.progress.complete("other_mission");
+    CHECK(s.gateInView(kEyeOther, kFacing).cleared);
+}
+
+TEST_CASE("a gate is only offered when it is close and in front of the player", "[session][gate]") {
+    Sandbox sb("gate_geometry", false);
+    GameSession s{gateConfig(sb)};
+    started(s);
+    CHECK(s.gateInView(kEye, kFacing).valid);
+    CHECK_FALSE(s.gateInView(kEye, {0.0f, 0.0f, 1.0f}).valid);                     // looking away
+    CHECK_FALSE(s.gateInView(kEye, {1.0f, 0.0f, 0.0f}).valid);                     // looking sideways
+    CHECK_FALSE(s.gateInView({0.0f, 1.7f, 20.0f}, kFacing).valid);                 // 45 m off: too far
+    CHECK(s.gateInView({0.0f, 1.7f, -8.0f}, kFacing).valid);                       // nearer is fine
+    CHECK(s.gateInView(kEye, glm::normalize(glm::vec3(0.2f, 0.0f, -1.0f))).valid); // a little off to the side still counts
+    CHECK_FALSE(s.gateInView(kEye, glm::normalize(glm::vec3(1.0f, 0.0f, -1.0f))).valid);   // 45 degrees off does not
+    // Only mission gates (do=portal) are gates: the checkpoint volume at the origin is not.
+    CHECK_FALSE(s.gateInView({0.0f, 1.7f, 10.0f}, {0.0f, 0.0f, -1.0f}).valid);
+    // Bad input is "no gate", never a crash.
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    CHECK_FALSE(s.gateInView({nan, 0.0f, 0.0f}, kFacing).valid);
+    CHECK_FALSE(s.gateInView(kEye, {0.0f, 0.0f, 0.0f}).valid);
+    CHECK_FALSE(s.gateInView(kEye, {nan, 0.0f, 0.0f}).valid);
+}
+
+TEST_CASE("with two gates in view the nearer one is named", "[session][gate]") {
+    Sandbox sb("gate_nearest", false);
+    sb.level(kHub, "level name=hub\nspawn pos=0,0,40\nblock min=-60,-60 max=60,60 top=0\n"
+                   "trigger when=enter min=-3,-1,-30 max=3,4,-25 do=portal level=near_mission\n"
+                   "trigger when=enter min=-3,-1,-40 max=3,4,-35 do=portal level=far_mission\n");   // the far one is listed last
+    SessionConfig c = sb.config();
+    c.firstLevel = kHub;
+    GameSession s{c};
+    started(s);
+    const GameSession::GateView g = s.gateInView({0.0f, 1.7f, -20.0f}, kFacing);   // 7.5 m and 17.5 m ahead, both in the cone
+    REQUIRE(g.valid);
+    CHECK(g.text() == "NEAR_MISSION");
+    CHECK(s.gateInView({0.0f, 1.7f, -34.0f}, {0.0f, 0.0f, 1.0f}).text() == "NEAR_MISSION");   // from beyond, looking back
+}
+
+TEST_CASE("a long level id fits the gate label without overflowing it", "[session][gate]") {
+    Sandbox sb("gate_long", false);
+    const std::string id(60, 'a');
+    sb.level(kHub, std::string("level name=hub\nspawn pos=0,0,40\nblock min=-60,-60 max=60,60 top=0\n"
+                               "trigger when=enter min=-3,-1,-30 max=3,4,-25 do=portal level=") + id + "\n");
+    SessionConfig c = sb.config();
+    c.firstLevel = kHub;
+    GameSession s{c};
+    started(s);
+    const GameSession::GateView g = s.gateInView(kEye, kFacing);
+    REQUIRE(g.valid);
+    CHECK(g.length == g.label.size());                 // cut to the buffer
+    CHECK(g.text() == std::string(g.label.size(), 'A'));
+}
+
+TEST_CASE("cleared gates come from the saved progress: nothing from a missing or damaged save, and New Game keeps them", "[session][gate][save]") {
+    {   // a save that lists the mission
+        Sandbox sb("gate_save_ok", false);
+        sb.level(kHub, kGateHub);
+        SaveData d;
+        d.levelId = kHub;
+        d.completedLevels = {kFirst};
+        REQUIRE(writeSave(sb.slot().string(), d));
+        SessionConfig c = sb.config();
+        c.firstLevel = kHub;
+        GameSession s{c};
+        started(s);
+        CHECK(s.gateInView(kEye, kFacing).cleared);
+        CHECK_FALSE(s.gateInView(kEyeOther, kFacing).cleared);
+    }
+    {   // no save at all
+        Sandbox sb("gate_save_none", false);
+        GameSession s{gateConfig(sb)};
+        started(s);
+        CHECK_FALSE(s.gateInView(kEye, kFacing).cleared);
+    }
+    for (const std::string& body : {std::string{}, std::string("\x01\x02garbage\xff", 10), std::string("save version=1 level_id=kodiak_hub completed_levels="),
+                                    std::string("save level_id=== completed_levels=level01_escape ;;;"),
+                                    std::string("save version=99 level_id=kodiak_hub spawn_pos=0,0,0 spawn_yaw=0 health=1 armor=1 weapons=fists active_weapon=fists completed_levels=level01_escape")}) {
+        Sandbox sb("gate_save_bad", false);
+        sb.level(kHub, kGateHub);
+        writeFile(sb.slot(), body);
+        SessionConfig c = sb.config();
+        c.firstLevel = kHub;
+        GameSession s{c};
+        started(s);
+        LogCapture log;
+        CHECK_FALSE(s.gateInView(kEye, kFacing).cleared);      // a damaged save shows nothing cleared
+        CHECK_FALSE(s.isCleared(kFirst));
+    }
+    {   // New Game and Quit to Main Menu keep what was cleared
+        Sandbox sb("gate_newgame", false);
+        GameSession s{gateConfig(sb)};
+        started(s);
+        s.progress.complete(kFirst);
+        (void)s.handleMenuAction(ui::MenuAction::Play, true);
+        CHECK(s.gateInView(kEye, kFacing).cleared);
+        (void)s.handleMenuAction(ui::MenuAction::MainMenu, false);
+        CHECK(s.gateInView(kEye, kFacing).cleared);
+        (void)s.handleMenuAction(ui::MenuAction::RestartLevel, false);
+        CHECK(s.gateInView(kEye, kFacing).cleared);
+    }
+}
+
+TEST_CASE("a mission finished in a session shows as cleared at once and after Continue", "[session][gate][save]") {
+    Sandbox sb("gate_complete");
+    sb.level(kHub, kGateHub);
+    GameSession s{sb.config()};                        // the first level completes into the hub
+    started(s);
+    s.markComplete();
+    s.completeTimer = GameSession::kCompleteFadeEnd;
+    REQUIRE(s.updateCompletion(kDt) == CompletionStep::NextLevel);
+    REQUIRE(s.levelId() == kHub);
+    CHECK(s.gateInView(kEye, kFacing).cleared);        // level01_escape was just finished
+
+    GameSession again{sb.config()};
+    started(again);
+    REQUIRE(again.menuContext(true).canContinue);
+    REQUIRE(again.handleMenuAction(ui::MenuAction::Continue, true).cursor == CursorAction::Capture);
+    CHECK(again.levelId() == kHub);
+    CHECK(again.gateInView(kEye, kFacing).cleared);
+}

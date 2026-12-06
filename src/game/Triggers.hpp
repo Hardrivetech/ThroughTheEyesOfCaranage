@@ -79,6 +79,13 @@ public:
         return -1;
     }
 
+    // Whether `sector` still has an unfinished objective. No allocation, so it can run every frame.
+    bool sectorPending(int sector) const {
+        for (const TriggerVolume& t : volumes_)
+            if (!t.fired && t.condition == TriggerCondition::SectorCleared && t.sector == sector) return true;
+        return false;
+    }
+
     // Every unfinished sector objective, in file order and without repeats (a sector can have several triggers).
     std::vector<int> pendingSectors() const {
         std::vector<int> out;

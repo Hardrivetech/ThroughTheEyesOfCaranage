@@ -127,6 +127,36 @@ VehicleHud vehicleHud(bool driving, bool canEnter, VehicleType type, float speed
 // `key` is the player's bound grab/interact key.
 std::string vehiclePrompt(const VehicleHud& h, std::string_view key);
 
+// ---- objective marker ---------------------------------------------------------------------------
+
+// Shortest turn that is equal to `angle`, in (-pi, pi]. Non-finite input gives 0.
+float wrapPi(float angle);
+
+// What the HUD needs to point at the objective: where it is relative to where the player faces, and how far.
+struct ObjectiveMarker {
+    bool  visible = false;
+    float bearing = 0.0f;   // radians in (-pi, pi]: 0 straight ahead, +pi/2 on the right, +-pi behind (same as attackAngle)
+    float distance = 0.0f;  // metres along the ground
+};
+
+// Why a marker may not be shown at all, whatever the geometry says.
+struct MarkerContext {
+    bool hasObjective = true;   // the level has an unfinished sector objective
+    bool driving = false;       // the cockpit hides it
+    bool dead = false;
+    bool menuOpen = false;
+    bool briefing = false;
+    bool levelComplete = false; // the level is being finished: there is nothing left to point at
+};
+
+// The bearing and distance from the player to the objective, on the ground plane (the camera's yaw
+// convention: 0 faces -Z, +pi/2 faces -X). Hidden when `ctx` says so, when any input is not a finite number,
+// and when the player is within `arriveRadius` of the objective (already there: the sector counter takes
+// over). A zero distance (or one too small to have a direction) is hidden too, with bearing 0, never NaN.
+// `yaw` may be any real angle (the camera keeps it wrapped, a vehicle's does not).
+ObjectiveMarker objectiveMarker(const glm::vec3& playerPos, float yaw, const glm::vec3& objectivePos,
+                                float arriveRadius, const MarkerContext& ctx = {});
+
 // ---- crosshair --------------------------------------------------------------------------------
 
 struct CrosshairWarning {

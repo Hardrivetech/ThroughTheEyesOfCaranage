@@ -45,6 +45,15 @@ public:
     // "[E] EXIT". `key` is the player's bound grab/interact key.
     static void vehicle(const VehicleHud& v, std::string_view key, float aspect, std::vector<OverlayRect>& out);
 
+    // A compass strip at the top of the screen with a marker where the objective lies and its distance in
+    // metres below. Straight ahead is the middle; up to 90 degrees either way it slides along the strip; further
+    // round (or behind) it stays at the edge with an arrow showing which way to turn. Draws nothing unless
+    // `m.visible`. Pure drawing: the numbers come from objectiveMarker() (HudState.hpp).
+    static void objectiveMarker(const ObjectiveMarker& m, float aspect, std::vector<OverlayRect>& out);
+
+    // What a mission gate says when looked at: its level and, when that level is in the progress list, [CLEARED].
+    static void gate(std::string_view levelLabel, bool cleared, float aspect, std::vector<OverlayRect>& out);
+
     // Fading crimson arcs around the crosshair, one per recent attacker direction.
     static void damageArcs(std::span<const DamageArc> arcs, float aspect, std::vector<OverlayRect>& out);
 

@@ -2,6 +2,7 @@
 
 #include "ui/Text.hpp"
 
+#include <charconv>
 #include <string>
 
 #include <algorithm>
@@ -282,6 +283,63 @@ void Hud::vehicle(const VehicleHud& v, std::string_view key, float aspect, std::
                  withAlpha(v.boostLocked ? kCrimson : kAmber, 0.9f));
 
     centredText(prompt, -0.66f, 0.0055f, aspect, withAlpha(kAmber, 0.85f), out);
+}
+
+void Hud::objectiveMarker(const ObjectiveMarker& m, float aspect, std::vector<OverlayRect>& out) {
+    if (!m.visible) return;
+    constexpr float kHalfPi = 1.5707963f;
+    const float w = 0.44f / aspect * 2.0f, y = 0.80f;
+    const float halfW = w * 0.5f;
+
+    // The strip, with ticks straight ahead (tall), at 45 degrees and at 90 degrees either way.
+    out.push_back({{-halfW, y - 0.0025f}, {halfW, y + 0.0025f}, withAlpha(kSteel, 0.85f)});
+    const float tw = 0.0014f / aspect * 2.0f;
+    for (const float t : {-1.0f, -0.5f, 0.0f, 0.5f, 1.0f}) {
+        const float tall = t == 0.0f ? 0.016f : 0.008f;
+        out.push_back({{t * halfW - tw, y - tall}, {t * halfW + tw, y + tall}, withAlpha(kAmber, t == 0.0f ? 0.9f : 0.55f)});
+    }
+
+    // The marker: a diamond that slides along the strip, or sits at its edge with an arrow when out of the way.
+    const bool onStrip = std::abs(m.bearing) <= kHalfPi;
+    const float side = m.bearing < 0.0f ? -1.0f : 1.0f;
+    const float x = onStrip ? m.bearing / kHalfPi * halfW : side * halfW;
+    const bool aligned = std::abs(m.bearing) < 0.17f;                       // about 10 degrees: pointing at it
+    const glm::vec4 col = aligned ? kAmber : kCrimson;
+    const float u = 0.0068f;                                                // diamond half-height in NDC-y
+    out.push_back(rect({x, y}, {u * 0.5f, u * 3.0f}, aspect, col));
+    out.push_back(rect({x, y}, {u * 1.6f, u * 1.6f}, aspect, col));
+    out.push_back(rect({x, y}, {u * 3.0f, u * 0.5f}, aspect, col));
+    if (!onStrip) {                                                         // behind or well round: which way to turn
+        const char* arrow = side < 0.0f ? "<" : ">";
+        constexpr float apx = 0.0050f;
+        const float aw = ui::textWidth(arrow, apx, aspect);
+        ui::drawText(out, arrow, {side < 0.0f ? -halfW - aw - 0.012f / aspect : halfW + 0.012f / aspect, y + 3.5f * apx}, apx, aspect, kCrimson);
+    }
+
+    // The distance in metres, under the strip. Digits go into a fixed buffer: nothing is allocated here.
+    char buf[16];
+    char* end = buf;
+    const int metres = static_cast<int>(std::min(m.distance, 99999.0f) + 0.5f);
+    const auto r = std::to_chars(buf, buf + 12, metres);
+    end = r.ptr;
+    *end++ = ' ';
+    *end++ = 'M';
+    const std::string_view text{buf, static_cast<std::size_t>(end - buf)};
+    constexpr float px = 0.0050f;
+    const float tw2 = ui::textWidth(text, px, aspect);
+    ui::drawText(out, text, {-tw2 * 0.5f + 0.0012f / aspect, y - 0.030f - 0.0012f}, px, aspect, {0, 0, 0, 0.5f});
+    ui::drawText(out, text, {-tw2 * 0.5f, y - 0.030f}, px, aspect, withAlpha(aligned ? kAmber : kCrimson, 0.95f));
+}
+
+void Hud::gate(std::string_view levelLabel, bool cleared, float aspect, std::vector<OverlayRect>& out) {
+    if (levelLabel.empty()) return;
+    constexpr float px = 0.0065f;
+    const float w = std::max(ui::textWidth(levelLabel, px, aspect), ui::textWidth("[CLEARED]", px, aspect));
+    const float top = -0.14f, bottom = cleared ? -0.33f : -0.26f;
+    bracketCorners({-w * 0.5f - 0.03f / aspect, bottom}, {w * 0.5f + 0.03f / aspect, top + 0.04f}, aspect, withAlpha(cleared ? kAmber : kSteel, 0.9f), out);
+    centredText("MISSION GATE", top - 0.005f, 0.0052f, aspect, glm::vec4(0.88f, 0.90f, 0.92f, 0.95f), out);
+    centredText(levelLabel, top - 0.065f, px, aspect, {1.0f, 1.0f, 1.0f, 0.95f}, out);
+    if (cleared) centredText("[CLEARED]", top - 0.125f, px, aspect, withAlpha(kAmber, 0.98f), out);
 }
 
 void Hud::damageArcs(std::span<const DamageArc> arcs, float aspect, std::vector<OverlayRect>& out) {

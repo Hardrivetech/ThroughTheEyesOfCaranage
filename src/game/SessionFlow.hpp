@@ -15,6 +15,7 @@
 
 #include <glm/glm.hpp>
 
+#include <array>
 #include <cstddef>
 #include <memory>
 #include <string>
@@ -162,8 +163,42 @@ public:
     // in (its nearest living guard is within kEngageRadius), otherwise the first unfinished one in file order (the
     // level's objective). -1 when every sector is cleared. Clearing a sector the player is fighting in moves the
     // count; the objective is shown when the player is not near any guard.
+    static constexpr float kMinObjectiveRadius = 20.0f;  // the smallest area that counts as "inside" an objective sector
     static constexpr float kEngageRadius = 70.0f;   // just past the 65 m a guard sleeps at
     int hudSector() const;
+
+    // ---- the objective marker and the hub gates (read-only views of the state; nothing here changes it) ---
+
+    // Where the level's current objective is: the first unfinished sector, which is the same one the sector
+    // counter falls back to (and, on the island, the radar crew first, then the relay compound once the radar
+    // crew is down). `pos` is the centre of that sector's living guards (all of them if none are left alive), and
+    // `radius` is how far from it a player counts as being inside the sector. Not valid when no sector is unfinished.
+    // Rebuilt from the live state each call, so a load or a restart resets it with the level. No allocation.
+    struct ObjectiveTarget {
+        bool      valid = false;
+        int       sector = -1;
+        glm::vec3 pos{0.0f};
+        float     radius = 0.0f;
+    };
+    ObjectiveTarget objective() const;
+
+    // Whether the mission with this level id is in the progress list (so a hub gate can say CLEARED). It comes
+    // from the saved progress: a missing or damaged save means nothing is cleared, and New Game keeps it.
+    bool isCleared(std::string_view levelId) const { return progress.isComplete(levelId); }
+
+    // The mission gate (a `do=portal` volume) the player is looking at, if any: within kGateReach of the eye and
+    // inside a cone of kGateCone around `forward`. The nearest wins. `label` is the target level id in upper
+    // case, in a fixed buffer so a HUD can show it every frame without allocating.
+    static constexpr float kGateReach = 20.0f;
+    static constexpr float kGateCone  = 0.9272952f;   // cos(22 degrees)
+    struct GateView {
+        bool                  valid = false;
+        bool                  cleared = false;
+        std::array<char, 40>  label{};
+        std::size_t           length = 0;
+        std::string_view text() const { return {label.data(), length}; }
+    };
+    GateView gateInView(const glm::vec3& eye, const glm::vec3& forward) const;
 
     // ---- menu actions ---------------------------------------------------------------------------
     // Carries out what the menu asked for. `fromMainMenu`: the action came from the main menu (so

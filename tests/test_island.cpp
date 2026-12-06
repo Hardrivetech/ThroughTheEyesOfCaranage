@@ -4,6 +4,7 @@
 #include "core/Material.hpp"
 #include "game/Level.hpp"
 #include "game/Briefing.hpp"
+#include "game/HudState.hpp"
 #include "game/LevelAudit.hpp"
 #include "game/LevelGraph.hpp"
 #include "game/Movement.hpp"
@@ -1196,4 +1197,217 @@ TEST_CASE("The HUD counts the sector you are fighting in, and falls back to the 
     killSector(s, 5);
     pump(s);
     CHECK(s.hudSector() == -1);                           // everything cleared: nothing left to count
+}
+
+
+TEST_CASE("The objective marker follows radar, then relay, over a headless play of the shipped island", "[island][mission][marker]") {
+    Scratch tmp("marker_play");
+    SessionConfig cfg;
+    cfg.assetDir = kAssets;
+    cfg.saveDir = (tmp.path / "saves").string();
+    cfg.firstLevel = "kodiak_island";
+    GameSession s{cfg};
+    REQUIRE(s.start());
+
+    const glm::vec2 radar = kPoiTable[4].centre, relay = kPoiTable[1].centre;
+    const auto marker = [&](float yaw = 0.0f, MarkerContext ctx = {}) {
+        const GameSession::ObjectiveTarget t = s.objective();
+        ctx.hasObjective = t.valid;
+        return objectiveMarker(s.player.position(), yaw, t.pos, t.radius, ctx);
+    };
+    const auto near2 = [](glm::vec3 p, glm::vec2 c) { return glm::length(glm::vec2(p.x, p.z) - c); };
+
+    // 1. On the beach: the radar crew, to the north-west. The marker agrees with the sector counter.
+    GameSession::ObjectiveTarget t = s.objective();
+    REQUIRE(t.valid);
+    CHECK(t.sector == 4);
+    CHECK(near2(t.pos, radar) < 60.0f);                // the centre of its living guards, in the radar yard
+    CHECK(t.radius >= GameSession::kMinObjectiveRadius);
+    CHECK(s.hudSector() == t.sector);                  // far from every guard: the counter falls back to the objective too
+    ObjectiveMarker m = marker();
+    REQUIRE(m.visible);
+    CHECK(m.distance == Approx(near2(s.player.position(), {t.pos.x, t.pos.z})).margin(0.01f));
+    CHECK(m.distance > 1100.0f);
+    CHECK(m.bearing < 0.0f);                           // facing north, the radar is to the left
+    CHECK(m.bearing > -0.5f);
+    CHECK(marker(3.14159f).bearing > 2.5f);            // turn round and it is behind (near +pi)
+
+    // Kill most of the crew: the marker follows the survivors, not the ones that are dead.
+    int killed = 0;
+    for (const Enemy& e : s.enemies.enemies())
+        if (e.sector == 4 && killed < 5) { s.combat.targetAt(e.target)->hp = 0.0f; ++killed; }
+    const GameSession::ObjectiveTarget last = s.objective();
+    REQUIRE(last.valid);
+    CHECK(last.sector == 4);
+    const Enemy* survivor = nullptr;
+    for (const Enemy& e : s.enemies.enemies()) if (e.sector == 4 && s.combat.targets()[e.target].alive()) survivor = &e;
+    REQUIRE(survivor != nullptr);
+    CHECK(near2(last.pos, {s.combat.targets()[survivor->target].center.x, s.combat.targets()[survivor->target].center.z}) < 0.01f);
+    CHECK(last.radius == GameSession::kMinObjectiveRadius);   // one guard left: the area is the minimum, not a point
+
+    // 2. Standing in the old centre of the yard, 30 m or more from the last guard, the marker still points him out; right
+    // beside him it steps aside for the sector counter; on the road outside it is back.
+    s.teleport(t.pos);
+    REQUIRE(glm::length(glm::vec2(t.pos.x - last.pos.x, t.pos.z - last.pos.z)) > last.radius);   // the scenario really is "far from the last guard"
+    CHECK(marker().visible);
+    s.teleport(last.pos);
+    CHECK_FALSE(marker().visible);
+    s.teleport(s.level().spawnPoint("relay_gate").pos);
+    CHECK(marker().visible);
+
+    // 3. The radar crew falls: the objective is now the relay compound, whose gate has just opened.
+    killSector(s, 4);
+    pump(s);
+    t = s.objective();
+    REQUIRE(t.valid);
+    CHECK(t.sector == 1);
+    CHECK(near2(t.pos, relay) < 30.0f);
+    s.teleport(s.level().spawnPoint("radar_gate").pos);
+    CHECK(s.hudSector() == 1);                         // the counter falls back to the same sector
+    m = marker();
+    REQUIRE(m.visible);
+    CHECK(m.distance == Approx(near2(s.player.position(), {t.pos.x, t.pos.z})).margin(0.01f));
+    CHECK(m.distance > 80.0f);
+    CHECK(m.distance < 250.0f);
+    s.teleport({t.pos.x, 0.3f, t.pos.z});
+    CHECK_FALSE(marker().visible);                     // inside the compound
+
+    // 4. The compound falls: nothing left to point at.
+    killSector(s, 1);
+    pump(s);
+    CHECK(s.levelComplete);
+    CHECK_FALSE(s.objective().sector == 1);
+    s.teleport(s.level().spawnPoint("from_level01_escape").pos);
+    killSector(s, 0);
+    killSector(s, 2);
+    killSector(s, 3);
+    killSector(s, 5);
+    pump(s);
+    CHECK_FALSE(s.objective().valid);
+    CHECK_FALSE(marker().visible);
+}
+
+TEST_CASE("The marker is hidden in a vehicle, when dead, in a menu or briefing, and once the level is complete", "[island][mission][marker]") {
+    Scratch tmp("marker_ctx");
+    SessionConfig cfg;
+    cfg.assetDir = kAssets;
+    cfg.saveDir = (tmp.path / "saves").string();
+    cfg.firstLevel = "kodiak_island";
+    GameSession s{cfg};
+    REQUIRE(s.start());
+    const GameSession::ObjectiveTarget t = s.objective();
+    REQUIRE(t.valid);
+    const auto show = [&](MarkerContext c) { c.hasObjective = t.valid; return objectiveMarker(s.player.position(), 0.0f, t.pos, t.radius, c).visible; };
+    CHECK(show({}));
+
+    // Get into the arrival snowcat for real: the session's own state drives the flag main.cpp passes.
+    REQUIRE(s.vehicles.enter(0, s.player.eyePosition(1.0f)));
+    MarkerContext ctx;
+    ctx.driving = s.vehicles.driving();
+    CHECK(ctx.driving);
+    CHECK_FALSE(show(ctx));
+    s.vehicles.forceExit();
+    ctx.driving = s.vehicles.driving();
+    CHECK(show(ctx));
+
+    ctx = {};
+    s.health.health = 0.0f;
+    s.health.dead = true;
+    ctx.dead = s.health.dead;
+    CHECK_FALSE(show(ctx));
+    s.reloadCheckpoint();
+    ctx.dead = s.health.dead;
+    CHECK(show(ctx));
+
+    ctx = {};
+    ctx.menuOpen = true;
+    CHECK_FALSE(show(ctx));
+    ctx = {};
+    REQUIRE(s.startBriefing("island_outro"));
+    ctx.briefing = s.briefing.active();
+    CHECK(ctx.briefing);
+    CHECK_FALSE(show(ctx));
+    s.briefing.reset();
+
+    ctx = {};
+    s.markComplete();
+    ctx.levelComplete = s.levelComplete;
+    CHECK_FALSE(show(ctx));
+}
+
+TEST_CASE("The marker resets with a load: it points at the radar crew again, from the checkpoint", "[island][mission][marker][save]") {
+    Scratch tmp("marker_load");
+    SessionConfig cfg;
+    cfg.assetDir = kAssets;
+    cfg.saveDir = (tmp.path / "saves").string();
+    cfg.firstLevel = "kodiak_island";
+    GameSession s{cfg};
+    REQUIRE(s.start());
+    const auto here = [&] {
+        const GameSession::ObjectiveTarget t = s.objective();
+        return std::pair{t, objectiveMarker(s.player.position(), 0.0f, t.pos, t.radius, MarkerContext{t.valid})};
+    };
+
+    // Reach a checkpoint on the road, then clear the radar crew: the objective moves on to the relay compound.
+    REQUIRE(s.reachCheckpoint({0.0f, 0.0f, -720.0f}, 0.0f));
+    s.teleport({0.0f, 0.0f, -720.0f});
+    killSector(s, 4);
+    pump(s);
+    REQUIRE(here().first.sector == 1);
+    const float toRelay = here().second.distance;
+
+    // A load rebuilds the level at the checkpoint: every guard is alive again, so the objective is the radar again,
+    // and the marker is worked out from the checkpoint, not from the state before the load.
+    REQUIRE(s.loadSlot(1).empty());
+    const auto [t, m] = here();
+    REQUIRE(t.valid);
+    CHECK(t.sector == 4);
+    CHECK(s.enemies.aliveInSector(s.combat, 4) == s.enemies.totalInSector(4));
+    REQUIRE(m.visible);
+    CHECK(m.distance == Approx(glm::length(glm::vec2(t.pos.x, t.pos.z) - glm::vec2(0.0f, -720.0f))).margin(0.01f));
+    CHECK(m.distance != Approx(toRelay).margin(1.0f));
+    CHECK(near(s.player.position(), {0.0f, 0.0f, -720.0f}));
+
+    // The same after a restart and after dying (a checkpoint reload keeps the level, so a cleared sector stays cleared).
+    killSector(s, 4);
+    pump(s);
+    s.reloadCheckpoint();
+    CHECK(here().first.sector == 1);
+    s.restartLevel();
+    CHECK(here().first.sector == 4);
+}
+
+TEST_CASE("The hub shows the island as cleared after the mission, and not before", "[island][mission][gate]") {
+    Scratch tmp("gate_hub");
+    SessionConfig cfg;
+    cfg.assetDir = kAssets;
+    cfg.saveDir = (tmp.path / "saves").string();
+    cfg.firstLevel = "kodiak_hub";
+    GameSession s{cfg};
+    REQUIRE(s.start());
+    // In the hub's plaza, 18 m from each gate and facing it: the escape gate to the north, the island gate to the west.
+    const glm::vec3 atEscape{0.0f, 1.7f, -38.0f}, towardsEscape{0.0f, 0.0f, -1.0f};
+    const glm::vec3 atIsland{-10.0f, 1.7f, 25.0f}, towardsIsland{-1.0f, 0.0f, 0.0f};
+
+    GameSession::GateView escape = s.gateInView(atEscape, towardsEscape), island = s.gateInView(atIsland, towardsIsland);
+    REQUIRE(escape.valid);
+    REQUIRE(island.valid);
+    CHECK(escape.text() == "LEVEL01_ESCAPE");
+    CHECK(island.text() == "KODIAK_ISLAND");
+    CHECK_FALSE(escape.cleared);
+    CHECK_FALSE(island.cleared);
+
+    s.progress.complete("kodiak_island");              // the island mission finished (see the end-to-end test above)
+    CHECK(s.gateInView(atIsland, towardsIsland).cleared);
+    CHECK_FALSE(s.gateInView(atEscape, towardsEscape).cleared);      // only its own gate
+    s.progress.complete("level01_escape");
+    CHECK(s.gateInView(atEscape, towardsEscape).cleared);
+    CHECK(s.gateInView(atIsland, towardsIsland).cleared);
+
+    // The kodiak_range gate stays unmarked: it has no mission to clear.
+    const glm::vec3 atRange{10.0f, 1.7f, -15.0f}, towardsRange{1.0f, 0.0f, 0.0f};
+    const GameSession::GateView range = s.gateInView(atRange, towardsRange);
+    REQUIRE(range.valid);
+    CHECK(range.text() == "KODIAK_RANGE");
+    CHECK_FALSE(range.cleared);
 }
