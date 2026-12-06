@@ -948,6 +948,7 @@ TEST_CASE("The other shipped levels keep the old fog and shadow values", "[islan
         REQUIRE(r.clean());
         Environment e = r.level.environment;
         e.snow = 0.0f;  // weather is the one thing the hub sets (see test_materials.cpp); fog and shadows are untouched
+        e.ambience = Ambience::Indoor;   // and the hub is outdoors (see test_core.cpp)
         CHECK(e == Environment{});
     }
 }

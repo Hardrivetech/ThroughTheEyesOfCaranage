@@ -13,10 +13,16 @@ namespace carnage {
 //   shadowRadius half-width of the sun shadow box around the player
 //   snow         weather: how much snow settles on upward-facing surfaces of weathered materials
 //                (0 = none, 1 = blanket). The default 0 leaves every existing level unchanged.
+//   ambience     which background sound bed plays: indoor (a dark, dripping building: the default, so
+//                existing levels sound as they did) or outdoor (wind, surf and sea ice, for an open coast).
 //
 // A big open map wants three things to agree: fog thick enough to hide the far clip (so
 // the edge of the world fades out instead of popping), a far plane that reaches the
 // horizon, and a shadow box wide enough to matter but not so wide that shadows blur.
+enum class Ambience { Indoor, Outdoor };
+
+constexpr const char* ambienceName(Ambience a) { return a == Ambience::Outdoor ? "outdoor" : "indoor"; }
+
 struct Environment {
     static constexpr float kDefaultHaze         = 0.0045f;
     static constexpr float kDefaultFarPlane     = 300.0f;
@@ -35,6 +41,7 @@ struct Environment {
     float farPlane     = kDefaultFarPlane;
     float shadowRadius = kDefaultShadowRadius;
     float snow         = 0.0f;
+    Ambience ambience  = Ambience::Indoor;
 
     // Distance at which fog is 95% opaque.
     float visibility() const { return kOpaqueExponent / haze; }

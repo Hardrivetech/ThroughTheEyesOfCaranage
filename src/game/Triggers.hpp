@@ -3,6 +3,7 @@
 
 #include <glm/glm.hpp>
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -76,6 +77,16 @@ public:
         for (const TriggerVolume& t : volumes_)
             if (!t.fired && t.condition == TriggerCondition::SectorCleared) return t.sector;
         return -1;
+    }
+
+    // Every unfinished sector objective, in file order and without repeats (a sector can have several triggers).
+    std::vector<int> pendingSectors() const {
+        std::vector<int> out;
+        for (const TriggerVolume& t : volumes_) {
+            if (t.fired || t.condition != TriggerCondition::SectorCleared) continue;
+            if (std::find(out.begin(), out.end(), t.sector) == out.end()) out.push_back(t.sector);
+        }
+        return out;
     }
 
     const std::vector<TriggerVolume>& volumes() const { return volumes_; }

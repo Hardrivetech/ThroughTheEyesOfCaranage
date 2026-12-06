@@ -340,6 +340,11 @@ bool parseEnvironment(Record& r, LevelData& level) {
                std::to_string(static_cast<int>(Environment::kMaxShadow)) + " metres");
     e.snow = r.number("snow", e.snow);
     if (!r.failed() && (e.snow < 0.0f || e.snow > 1.0f)) r.fail("'snow' must be between 0 and 1");
+    if (const auto a = r.raw("ambience")) {
+        if (*a == "outdoor")     e.ambience = Ambience::Outdoor;
+        else if (*a == "indoor") e.ambience = Ambience::Indoor;
+        else r.fail("'ambience' must be indoor or outdoor: '" + std::string(*a) + "'");
+    }
     r.finish();
     if (r.failed()) return false;
     level.environment    = e;

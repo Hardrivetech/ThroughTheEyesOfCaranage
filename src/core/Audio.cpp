@@ -1,4 +1,5 @@
 #include "core/Audio.hpp"
+#include "core/AmbientSynth.hpp"
 #include "core/Log.hpp"
 #include "core/Spatial.hpp"
 
@@ -32,9 +33,9 @@ constexpr float         kTwoPi     = glm::two_pi<float>();
 
 constexpr std::array<const char*, kSfxCount> kNames{
     "punch", "swing", "pistol", "smg", "shotgun", "rocket", "dryfire", "reload",
-    "reload_done", "footstep", "land", "slide", "jump", "vault", "wallrun",
+    "reload_done", "footstep", "land", "slide", "jump", "vault", "wallrun", "snowstep",
     "hit_body", "hit_head", "kill", "explosion", "impact", "pickup", "throw",
-    "ui_hover", "ui_click", "hum"};
+    "ui_hover", "ui_click", "hum", "wind"};
 
 struct Cmd {
     Sfx   sfx   = Sfx::Count;
@@ -49,6 +50,7 @@ struct Voice {
     double pos   = 0.0;
     float  gainL = 0.0f, gainR = 0.0f, pitch = 1.0f;
     bool   loop  = false;
+    int    bed   = 0;     // 0 = an ordinary sound; 1 = the indoor ambience loop; 2 = the outdoor one
     float  lpCoeff = 1.0f, lpState = 0.0f;
 };
 
@@ -73,6 +75,9 @@ struct State {
     float                     musicGain  = 0.0f;  // audio thread only
     float                     ambGain    = 1.0f;  // audio thread only
     std::atomic<bool>         menuMusic{false};
+    std::atomic<bool>         outdoor{false};        // which ambience bed to hear
+    float                     indoorMix  = 1.0f;     // audio thread only: how loud each bed is now
+    float                     outdoorMix = 0.0f;
     Listener                  listener{};  // game thread only
 };
 
@@ -236,6 +241,10 @@ void synthesize() {
             return (std::sin(kTwoPi * 700.0f * t) * 0.5f + n.next() * 0.5f) * expEnv(t, 60.0f);
         });
     }
+    {   // Footstep in packed snow, and the outdoor ambience: wind, surf, gulls and sea ice (see AmbientSynth).
+        B(Sfx::SnowStep) = synthSnowStep(kRate);
+        B(Sfx::Wind)     = synthOutdoorBed(kRate);
+    }
     {   // Ambience: a dark, decaying building. 10 s loop; tones are integer-Hz so
         // they loop exactly, the noise layer is cross-faded at the seam.
         constexpr float kLoop = 10.0f, kXfade = 1.0f;
@@ -366,7 +375,8 @@ void startVoice(const Cmd& c) {
     slot->pitch = std::max(c.pitch, 0.05f);
     slot->gainL = std::cos(p) * c.gain;
     slot->gainR = std::sin(p) * c.gain;
-    slot->loop  = c.sfx == Sfx::Hum;
+    slot->loop  = c.sfx == Sfx::Hum || c.sfx == Sfx::Wind;
+    slot->bed   = c.sfx == Sfx::Hum ? 1 : (c.sfx == Sfx::Wind ? 2 : 0);
     slot->lpCoeff = slot->loop ? 1.0f : c.lpCoeff;
     slot->lpState = 0.0f;
 }
@@ -391,9 +401,16 @@ void dataCallback(ma_device*, void* out, const void*, ma_uint32 frames) {
     const float ambTarget = wantMusic ? 0.0f : 1.0f;
     g.ambGain += std::clamp(ambTarget - g.ambGain, -blockStep, blockStep);
 
+    // The two ambience beds cross-fade (about 2 s) when the level changes which one it wants.
+    const BedMix bedWant = bedTargets(g.outdoor.load(std::memory_order_relaxed));
+    const float  bedStep = static_cast<float>(frames) / (2.0f * static_cast<float>(kRate));
+    g.indoorMix  = stepToward(g.indoorMix, bedWant.indoor, bedStep);
+    g.outdoorMix = stepToward(g.outdoorMix, bedWant.outdoor, bedStep);
+
     for (Voice& v : g.voices) {
         if (!v.data) continue;
-        const float  vg = (v.loop ? g.ambGain : 1.0f) * sfxVol;
+        const float  bedGain = v.bed == 1 ? g.indoorMix : (v.bed == 2 ? g.outdoorMix : 1.0f);
+        const float  vg = (v.loop ? g.ambGain * bedGain : 1.0f) * sfxVol;
         const auto&  d = *v.data;
         const double n = static_cast<double>(d.size());
         for (ma_uint32 i = 0; i < frames; ++i) {
@@ -454,6 +471,7 @@ bool init() {
     g.deviceOpen = true;
     log::info("Audio: {} ({} Hz out)", g.device.playback.name, g.device.sampleRate);
     play(Sfx::Hum, 0.6f);
+    play(Sfx::Wind, 0.6f);
     return true;
 }
 
@@ -477,6 +495,8 @@ void play(Sfx sfx, float gain, float pan, float pitch, float lpCoeff) {
 }
 
 void setMenuMusic(bool on) { g.menuMusic.store(on, std::memory_order_relaxed); }
+
+void setAmbience(Ambience a) { g.outdoor.store(a == Ambience::Outdoor, std::memory_order_relaxed); }
 
 void setListener(const glm::vec3& pos, const glm::vec3& forward, const glm::vec3& right) {
     g.listener = {pos, forward, right};  // game thread only

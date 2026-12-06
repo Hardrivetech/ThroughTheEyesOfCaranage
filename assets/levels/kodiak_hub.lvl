@@ -14,7 +14,7 @@
 # Format reference: src/game/Level.hpp. Yaw is in degrees: 0 faces -Z (north), 90 faces -X.
 
 level name=kodiak_hub
-environment snow=0.5
+environment snow=0.5 ambience=outdoor
 spawn pos=0,0.2,40 yaw=0
 spawn name=from_level01_escape pos=0,0.2,40 yaw=0
 spawn name=from_kodiak_range pos=24,0,-8.5 yaw=90

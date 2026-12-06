@@ -83,4 +83,17 @@ inline float occlusionGain(float occlusion) {
     return 1.0f - 0.55f * std::clamp(occlusion, 0.0f, 1.0f);
 }
 
+// Ambience beds: how loud each of the two loops should be (0..1) for the chosen ambience.
+struct BedMix {
+    float indoor  = 1.0f;
+    float outdoor = 0.0f;
+};
+inline BedMix bedTargets(bool outdoor) { return outdoor ? BedMix{0.0f, 1.0f} : BedMix{1.0f, 0.0f}; }
+
+// `value` moved towards `target` by at most `maxStep` (never past it).
+inline float stepToward(float value, float target, float maxStep) {
+    const float d = target - value;
+    return d > maxStep ? value + maxStep : (d < -maxStep ? value - maxStep : target);
+}
+
 } // namespace carnage::audio

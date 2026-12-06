@@ -158,6 +158,13 @@ public:
     // Read from disk only when something may have changed (or `fresh`).
     const ui::MenuContext& menuContext(bool fresh = false);
 
+    // Which sector the HUD's "CLEAR THE SECTOR n/total" should count: the unfinished sector the player is fighting
+    // in (its nearest living guard is within kEngageRadius), otherwise the first unfinished one in file order (the
+    // level's objective). -1 when every sector is cleared. Clearing a sector the player is fighting in moves the
+    // count; the objective is shown when the player is not near any guard.
+    static constexpr float kEngageRadius = 70.0f;   // just past the 65 m a guard sleeps at
+    int hudSector() const;
+
     // ---- menu actions ---------------------------------------------------------------------------
     // Carries out what the menu asked for. `fromMainMenu`: the action came from the main menu (so
     // Play means New Game, not Resume). Rows that are not available do nothing.

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/Environment.hpp"
+
 #include <glm/glm.hpp>
 
 namespace carnage::audio {
@@ -9,10 +11,12 @@ namespace carnage::audio {
 enum class Sfx {
     Punch, Swing, Pistol, Smg, Shotgun, Rocket, DryFire, Reload, ReloadDone,
     Footstep, Land, Slide, Jump, Vault, WallRun,
+    SnowStep,  // a footstep in packed snow (see game/Footsteps.hpp)
     HitBody, HitHead, Kill, Explosion, Impact,
     Pickup, Throw,
     UiHover, UiClick,
-    Hum,  // looping ambience, started by init()
+    Hum,   // looping indoor ambience (a dark, dripping building), started by init()
+    Wind,  // looping outdoor ambience (wind, surf, gulls, sea ice), started by init()
     Count
 };
 
@@ -37,6 +41,10 @@ void playAt(Sfx sfx, const glm::vec3& pos, float gain = 1.0f, float pitch = 1.0f
 // Fades the main-menu track in (and the ambience out), or the reverse. The
 // track restarts from the top each time it fades back in.
 void setMenuMusic(bool on);
+
+// Which ambience bed is heard: indoor (Hum) or outdoor (Wind). The two cross-fade over about two seconds, so
+// walking through a level change or a menu never cuts. The level's `environment ambience=` sets it.
+void setAmbience(Ambience a);
 
 void  setMasterVolume(float v);  // 0..1
 void  setMusicVolume(float v);   // 0..1, menu track only

@@ -42,6 +42,7 @@ add_executable(Carnage
     src/core/Renderer.cpp
     src/core/Input.cpp
     src/core/Audio.cpp
+    src/core/AmbientSynth.cpp
     src/game/Camera.cpp
     src/game/Trauma.cpp
     src/game/CameraFeel.cpp
@@ -160,6 +161,7 @@ if(CARNAGE_BUILD_TESTS)
         src/game/Effects.cpp
         src/game/Enemy.cpp
         src/core/Log.cpp
+        src/core/AmbientSynth.cpp
         src/gfx/ProcTextures.cpp
         src/ui/Menu.cpp
         src/ui/Text.cpp)

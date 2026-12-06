@@ -6,12 +6,17 @@
 #include "game/Enemy.hpp"
 #include "game/PlayerHealth.hpp"
 #include "game/Triggers.hpp"
+#include "core/AmbientSynth.hpp"
 #include "core/Spatial.hpp"
+#include "game/Footsteps.hpp"
+#include "game/Level.hpp"
 #include "gfx/ParticleSystem.hpp"
 #include "core/Random.hpp"
 #include "ui/Menu.hpp"
 #include "dev/Console.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <string>
@@ -516,4 +521,254 @@ TEST_CASE("Only dead, unclaimed targets are grabbable", "[interact]") {
     CHECK(t.isCorpse());
     t.claimed = true;
     CHECK_FALSE(t.isCorpse());
+}
+
+
+// ---------------------------------------------------------------------------
+// Outdoor ambience and footsteps in snow
+// ---------------------------------------------------------------------------
+
+namespace {
+
+constexpr std::uint32_t kRate = 44100;
+
+float rmsOf(const std::vector<float>& v, std::size_t from, std::size_t to) {
+    double sum = 0.0;
+    for (std::size_t i = from; i < to; ++i) sum += static_cast<double>(v[i]) * static_cast<double>(v[i]);
+    return static_cast<float>(std::sqrt(sum / static_cast<double>(std::max<std::size_t>(to - from, 1))));
+}
+
+// Share of the signal's energy that a one-pole low-pass with `coeff` lets through: a crude "how much is low".
+float lowShare(const std::vector<float>& v, float coeff) {
+    double all = 0.0, low = 0.0;
+    float y = 0.0f;
+    for (const float x : v) {
+        y += (x - y) * coeff;
+        all += static_cast<double>(x) * static_cast<double>(x);
+        low += static_cast<double>(y) * static_cast<double>(y);
+    }
+    return static_cast<float>(low / std::max(all, 1e-12));
+}
+
+} // namespace
+
+TEST_CASE("The outdoor bed is a seamless, deterministic 24 s loop that is neither silent nor clipping", "[audio][ambience]") {
+    const std::vector<float> a = audio::synthOutdoorBed(kRate), b = audio::synthOutdoorBed(kRate);
+    REQUIRE(a.size() == static_cast<std::size_t>(audio::kOutdoorLoopSeconds * static_cast<float>(kRate)));
+    CHECK(a == b);                                       // the same samples every start-up
+    float peak = 0.0f;
+    for (const float x : a) {
+        REQUIRE(std::isfinite(x));
+        peak = std::max(peak, std::abs(x));
+    }
+    CHECK(peak > 0.6f);
+    CHECK(peak <= 0.86f);                                // headroom for the gain and the master volume
+    CHECK(rmsOf(a, 0, a.size()) > 0.08f);
+
+    // The end flows into the start: compare the level of the last 2 ms with the first 2 ms, against how much the level
+    // moves between neighbouring 2 ms blocks anywhere else. A hard seam (the end cut to the start) shows up as a
+    // much bigger jump. (Single samples are noise; block means are the signal.)
+    constexpr std::size_t kBlock = 100;
+    const std::size_t blocks = a.size() / kBlock;
+    std::vector<double> mean(blocks, 0.0);
+    for (std::size_t j = 0; j < blocks; ++j) {
+        for (std::size_t i = 0; i < kBlock; ++i) mean[j] += static_cast<double>(a[j * kBlock + i]);
+        mean[j] /= static_cast<double>(kBlock);
+    }
+    double typical = 0.0;
+    for (std::size_t j = 1; j < blocks; ++j) typical += std::abs(mean[j] - mean[j - 1]);
+    typical /= static_cast<double>(blocks - 1);
+    INFO("seam jump " << std::abs(mean.front() - mean.back()) << ", typical " << typical);
+    CHECK(std::abs(mean.front() - mean.back()) < 4.0 * typical);
+}
+
+TEST_CASE("The outdoor bed gusts, never goes quiet, and keeps its weight in the low and middle bands", "[audio][ambience]") {
+    const std::vector<float> a = audio::synthOutdoorBed(kRate);
+    float lo = 1e9f, hi = 0.0f;
+    for (std::size_t s = 0; s < 24; ++s) {              // loudness second by second
+        const float r = rmsOf(a, s * kRate, (s + 1) * kRate);
+        lo = std::min(lo, r);
+        hi = std::max(hi, r);
+    }
+    CHECK(lo > 0.04f);                                   // wind is always there
+    CHECK(hi > 1.8f * lo);                               // but it swells and falls: gusts and surf
+
+    // Wind and surf are low sounds, not hiss: nearly all of the energy is below a couple of kilohertz, and
+    // it is not just a sub-bass rumble that small speakers would drop either.
+    CHECK(lowShare(a, 0.25f) > 0.93f);                   // below roughly 2 kHz
+    CHECK(lowShare(a, 0.0145f) < 0.75f);                 // above roughly 100 Hz there is real body (a pure rumble would be near 1)
+    CHECK(lowShare(a, 0.0145f) > 0.2f);                  // and there is low end too
+}
+
+TEST_CASE("The outdoor bed has slow, regular surf and the quiet events are really there", "[audio][ambience]") {
+    const std::vector<float> a = audio::synthOutdoorBed(kRate);
+    // The loudness over 0.1 s windows has a rhythm, and the strongest one is the surf: three waves in the 24 s
+    // loop, one every 8 s. Gusts beat at other rates (2, 5 and 11 per loop), so 3 per loop is the sea.
+    std::vector<double> env;
+    for (std::size_t i = 0; i + kRate / 10 <= a.size(); i += kRate / 10) env.push_back(rmsOf(a, i, i + kRate / 10));
+    double mean = 0.0;
+    for (const double x : env) mean += x;
+    mean /= static_cast<double>(env.size());
+    const auto rhythm = [&](int cyclesPerLoop) {
+        double re = 0.0, im = 0.0;
+        for (std::size_t i = 0; i < env.size(); ++i) {
+            const double ph = 6.283185307179586 * static_cast<double>(cyclesPerLoop) * static_cast<double>(i) / static_cast<double>(env.size());
+            re += (env[i] - mean) * std::cos(ph);
+            im += (env[i] - mean) * std::sin(ph);
+        }
+        return std::sqrt(re * re + im * im) / static_cast<double>(env.size());
+    };
+    double strongest = 0.0;
+    int strongestAt = 0;
+    for (int k = 1; k <= 8; ++k)
+        if (rhythm(k) > strongest) { strongest = rhythm(k); strongestAt = k; }
+    INFO("strongest rhythm is " << strongestAt << " per loop");
+    CHECK(strongestAt == 3);
+    CHECK(rhythm(3) > 0.012);                            // and it is a real swell, not a trace
+    // The wind's own gusts beat at 2 per loop (the surf has nothing there): without them the roar and the howl would
+    // sit at one level and only the sea would move.
+    INFO("gust rhythm " << rhythm(2));
+    CHECK(rhythm(2) > 0.004);
+
+    // The ship's horn (a steady 117 Hz note from 9.3 s) is audible against the same stretch of another loop's worth of wind.
+    const auto tone = [&](float from, float seconds) {
+        const std::size_t i0 = static_cast<std::size_t>(from * static_cast<float>(kRate)), n = static_cast<std::size_t>(seconds * static_cast<float>(kRate));
+        double re = 0.0, im = 0.0;
+        for (std::size_t i = 0; i < n; ++i) {
+            const double ph = 6.283185307179586 * 117.0 * static_cast<double>(i) / static_cast<double>(kRate);
+            re += static_cast<double>(a[i0 + i]) * std::cos(ph);
+            im += static_cast<double>(a[i0 + i]) * std::sin(ph);
+        }
+        return std::sqrt(re * re + im * im) / static_cast<double>(n);
+    };
+    double windOnly = 0.0;                               // the loudest 117 Hz the wind itself makes anywhere else
+    for (const float t : {1.0f, 2.0f, 4.0f, 6.0f, 8.0f, 13.0f, 16.0f, 18.0f, 20.5f}) windOnly = std::max(windOnly, tone(t, 1.5f));
+    CHECK(tone(10.0f, 1.5f) > 2.5 * windOnly);
+
+    // The two gulls (5.5 s and 14.8 s) are real, far-off cries: they stand out in their band (2 to 3.5 kHz),
+    // where the wind and the surf have almost nothing, against every stretch with no gull in it.
+    const auto high = [&](float from) {
+        const std::size_t i0 = static_cast<std::size_t>(from * static_cast<float>(kRate)), n = static_cast<std::size_t>(0.8f * static_cast<float>(kRate));
+        double e = 0.0;
+        float y = 0.0f;
+        for (std::size_t i = 0; i < n; ++i) {            // a crude high band: what a one-pole low-pass at ~1.7 kHz leaves out
+            y += (a[i0 + i] - y) * 0.25f;
+            e += static_cast<double>(a[i0 + i] - y) * static_cast<double>(a[i0 + i] - y);
+        }
+        return std::sqrt(e / static_cast<double>(n));
+    };
+    std::vector<double> quiet;                           // the same measure over every stretch with no gull in it
+    for (const float t : {2.5f, 3.5f, 8.0f, 11.0f, 12.0f, 18.0f, 20.5f, 21.5f}) quiet.push_back(high(t));
+    std::sort(quiet.begin(), quiet.end());
+    const double typical = quiet[quiet.size() / 2];
+    INFO("gulls " << high(5.6f) << " and " << high(14.9f) << ", typical " << typical);
+    CHECK(high(5.6f) > 1.3 * typical);
+    CHECK(high(14.9f) > 1.3 * typical);
+}
+
+TEST_CASE("A footstep in snow is a short crunch: bright, quick and clean at both ends", "[audio][ambience]") {
+    const std::vector<float> s = audio::synthSnowStep(kRate);
+    REQUIRE(s.size() > kRate / 10);
+    REQUIRE(s.size() < kRate / 3);
+    float peak = 0.0f;
+    for (const float x : s) { REQUIRE(std::isfinite(x)); peak = std::max(peak, std::abs(x)); }
+    CHECK(peak > 0.6f);
+    CHECK(peak <= 0.86f);
+    CHECK(std::abs(s.back()) < 0.01f);                    // no click at the end
+    // Crunch is high-ish: a lot of zero crossings compared with the 85 Hz thud alone (about 0.4% per sample).
+    int crossings = 0;
+    for (std::size_t i = 1; i < s.size(); ++i) crossings += (s[i - 1] < 0.0f) != (s[i] < 0.0f);
+    CHECK(static_cast<float>(crossings) / static_cast<float>(s.size()) > 0.03f);
+    // It dies away: the last quarter holds a small share of the energy.
+    const std::size_t q = s.size() * 3 / 4;
+    CHECK(rmsOf(s, q, s.size()) < 0.15f * rmsOf(s, 0, s.size() / 4));
+    CHECK(s == audio::synthSnowStep(kRate));
+}
+
+TEST_CASE("Ambience beds cross-fade towards the one the level wants, in steps that never overshoot", "[audio][ambience]") {
+    const audio::BedMix in = audio::bedTargets(false), out = audio::bedTargets(true);
+    CHECK(in.indoor == 1.0f);
+    CHECK(in.outdoor == 0.0f);
+    CHECK(out.indoor == 0.0f);
+    CHECK(out.outdoor == 1.0f);
+
+    CHECK(audio::stepToward(0.0f, 1.0f, 0.25f) == 0.25f);
+    CHECK(audio::stepToward(1.0f, 0.0f, 0.25f) == 0.75f);
+    CHECK(audio::stepToward(0.9f, 1.0f, 0.25f) == 1.0f);         // arrives, never passes
+    CHECK(audio::stepToward(0.1f, 0.0f, 0.25f) == 0.0f);
+    CHECK(audio::stepToward(0.5f, 0.5f, 0.25f) == 0.5f);
+
+    // The mixer asks for about 2 s: from fully indoor to fully outdoor takes that long in 512-frame blocks.
+    float indoor = 1.0f, outdoor = 0.0f;
+    int blocks = 0;
+    const float step = 512.0f / (2.0f * static_cast<float>(kRate));
+    while ((indoor > 0.0f || outdoor < 1.0f) && blocks < 1000) {
+        indoor  = audio::stepToward(indoor, out.indoor, step);
+        outdoor = audio::stepToward(outdoor, out.outdoor, step);
+        CHECK(indoor + outdoor >= 0.99f);                          // the total stays level: no dip, no jump
+        ++blocks;
+    }
+    CHECK(blocks == static_cast<int>(std::ceil(2.0f * static_cast<float>(kRate) / 512.0f)));
+}
+
+TEST_CASE("Snow and ice crunch underfoot; everything else is the plain footstep", "[audio][footsteps]") {
+    CHECK(footstepFor(Material::SnowPacked) == audio::Sfx::SnowStep);
+    CHECK(footstepFor(Material::WaterIce) == audio::Sfx::SnowStep);
+    for (const Material m : {Material::Concrete, Material::Tile, Material::AsphaltWet, Material::MetalRusted,
+                             Material::GrateIndustrial, Material::ConcreteWorn, Material::HazardTrim, Material::Steel})
+        CHECK(footstepFor(m) == audio::Sfx::Footstep);
+}
+
+TEST_CASE("The environment record picks the ambience; the default is the old indoor bed", "[environment][audio][parse]") {
+    CHECK(Environment{}.ambience == Ambience::Indoor);
+    const auto env = [](const std::string& line) {
+        return parseLevel("level name=t\nspawn pos=0,0,0\nblock min=-5,-5 max=5,5 top=0\n" + line + "\n");
+    };
+    const LevelLoad outdoor = env("environment ambience=outdoor");
+    REQUIRE(outdoor.clean());
+    CHECK(outdoor.level.environment.ambience == Ambience::Outdoor);
+    CHECK(env("environment ambience=indoor snow=0.2").level.environment.ambience == Ambience::Indoor);
+    CHECK(env("environment snow=0.2").level.environment.ambience == Ambience::Indoor);       // left out: unchanged behaviour
+    CHECK(parseLevel("level name=t\nspawn pos=0,0,0\nblock min=-5,-5 max=5,5 top=0\n").level.environment.ambience == Ambience::Indoor);
+
+    const LevelLoad bad = env("environment ambience=underwater");                           // a typo is reported, the record ignored
+    CHECK_FALSE(bad.clean());
+    CHECK(bad.level.environment == Environment{});
+    CHECK_FALSE(env("environment ambience=").clean());
+    CHECK(std::string(ambienceName(Ambience::Outdoor)) == "outdoor");
+    CHECK(std::string(ambienceName(Ambience::Indoor)) == "indoor");
+}
+
+TEST_CASE("The open levels are outdoors and the rest keep the building ambience", "[environment][audio][level]") {
+    const std::string dir = std::string(CARNAGE_ASSET_DIR) + "/levels/";
+    CHECK(loadLevelFile(dir + "kodiak_island.lvl").level.environment.ambience == Ambience::Outdoor);
+    CHECK(loadLevelFile(dir + "kodiak_hub.lvl").level.environment.ambience == Ambience::Outdoor);
+    CHECK(loadLevelFile(dir + "level01_escape.lvl").level.environment.ambience == Ambience::Indoor);
+    CHECK(loadLevelFile(dir + "kodiak_range.lvl").level.environment.ambience == Ambience::Indoor);
+}
+
+TEST_CASE("pendingSectors lists the unfinished sector objectives once each, in file order", "[triggers]") {
+    TriggerSystem ts;
+    const auto sector = [&](int s, TriggerAction a) {
+        TriggerVolume t;
+        t.condition = TriggerCondition::SectorCleared;
+        t.sector = s;
+        t.action = a;
+        ts.add(t);
+    };
+    sector(4, TriggerAction::OpenDoor);
+    sector(1, TriggerAction::Complete);
+    sector(4, TriggerAction::OpenDoor);                  // a second trigger on the same sector
+    sector(0, TriggerAction::OpenDoor);
+    TriggerVolume enter;                                 // an enter volume is not a sector objective
+    enter.max = {1.0f, 1.0f, 1.0f};
+    ts.add(enter);
+    CHECK(ts.pendingSectors() == std::vector<int>{4, 1, 0});
+    CHECK(ts.activeSector() == 4);
+
+    const auto alive = [](int s) { return s == 1 ? 1 : 0; };     // sectors 4 and 0 are already clear, 1 is not
+    (void)ts.update({50.0f, 50.0f, 50.0f}, alive);
+    CHECK(ts.pendingSectors() == std::vector<int>{1});
+    CHECK(ts.activeSector() == 1);
+    CHECK(TriggerSystem{}.pendingSectors().empty());
 }

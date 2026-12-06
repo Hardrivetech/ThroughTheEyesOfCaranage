@@ -1134,3 +1134,66 @@ TEST_CASE("Checkpoints sit before and after each fight, and the objective can be
     std::error_code ec;
     fs::remove_all(fs::temp_directory_path() / "carnage_island_test_reload", ec);
 }
+
+
+TEST_CASE("The HUD counts the sector you are fighting in, and falls back to the objective", "[island][mission][hud]") {
+    Scratch tmp("hud_sector");
+    SessionConfig cfg;
+    cfg.assetDir = kAssets;
+    cfg.saveDir = (tmp.path / "saves").string();
+    cfg.firstLevel = "kodiak_island";
+    GameSession s{cfg};
+    REQUIRE(s.start());
+
+    // The HUD's "CLEAR THE SECTOR n/total" for the sector the session picked.
+    const auto count = [&](int sector) {
+        const int total = s.enemies.totalInSector(sector), left = s.enemies.aliveInSector(s.combat, sector);
+        return std::pair{total - left, total};
+    };
+    const auto goTo = [&](const char* spawn) { s.teleport(s.level().spawnPoint(spawn).pos); };
+
+    // On the beach, far from every guard: the mission's first step, the radar crew (the "0/6" the player saw).
+    CHECK(s.hudSector() == 4);
+    CHECK(count(4) == std::pair{0, 6});
+
+    // At the docks the docks' guards are what is being counted, and killing them moves the number.
+    goTo("dock_landing");
+    REQUIRE(s.hudSector() == 0);
+    CHECK(count(0) == std::pair{0, 5});
+    int killed = 0;
+    for (const Enemy& e : s.enemies.enemies()) {
+        if (e.sector != 0) continue;
+        s.combat.targetAt(e.target)->hp = 0.0f;
+        ++killed;
+        CHECK(s.hudSector() == (killed < 5 ? 0 : 4));    // the count follows the fight, then the objective takes over
+        if (killed < 5) CHECK(count(0) == std::pair{killed, 5});
+    }
+    pump(s);                                              // the docks' door opens, its sector is finished
+    CHECK(s.hudSector() == 4);
+    CHECK_FALSE(s.triggers.pendingSectors().empty());
+
+    // Elsewhere: the fuel depot, the cannery, the bunker each count their own guards.
+    goTo("fuel_gate");
+    CHECK(s.hudSector() == 2);
+    goTo("cannery_gate");
+    CHECK(s.hudSector() == 3);
+    goTo("bunker_gate");
+    CHECK(s.hudSector() == 5);
+
+    // At the radar station it is the objective itself, and clearing it hands over to the relay compound.
+    goTo("radar_gate");
+    CHECK(s.hudSector() == 4);
+    killSector(s, 4);
+    pump(s);
+    CHECK(count(4) == std::pair{6, 6});
+    CHECK(s.hudSector() != 4);
+    goTo("relay_gate");
+    CHECK(s.hudSector() == 1);
+    killSector(s, 1);
+    pump(s);
+    killSector(s, 2);
+    killSector(s, 3);
+    killSector(s, 5);
+    pump(s);
+    CHECK(s.hudSector() == -1);                           // everything cleared: nothing left to count
+}

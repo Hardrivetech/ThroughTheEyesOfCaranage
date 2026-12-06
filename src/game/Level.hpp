@@ -27,7 +27,7 @@ namespace carnage {
 //
 //   level   name=<id> [next_level=<id> [next_spawn=<name>]] [transition_type=menu|level] [briefing=<id>]
 //   spawn   pos=x,y,z [yaw=<degrees>] [name=<id>]
-//   environment [visibility=<m>] [far=<m>] [shadow=<m>] [snow=0..1]
+//   environment [visibility=<m>] [far=<m>] [shadow=<m>] [snow=0..1] [ambience=indoor|outdoor]
 //   include path=levels/pois/<file>.lvl [offset=x,y,z] [yaw=0|90|180|270] [prefix=<id>]
 //           [door_offset=<n>] [sector_offset=<n>]
 //   block   min=x,z max=x,z (top=h | h0=h h1=h axis=x|z)

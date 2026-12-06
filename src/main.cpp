@@ -15,6 +15,7 @@
 #include "game/Blind.hpp"
 #include "game/Effects.hpp"
 #include "game/Enemy.hpp"
+#include "game/Footsteps.hpp"
 #include "game/Hud.hpp"
 #include "game/HudState.hpp"
 #include "game/Interact.hpp"
@@ -188,12 +189,19 @@ int main() {
         camera.face(checkpoint.current().yaw);
     };
 
+    // What the ground at `p` is made of (a step in snow sounds different from one on concrete).
+    const auto groundUnder = [&](const glm::vec3& p) {
+        const auto g = world.ground({p.x, p.z}, p.y + 0.6f);
+        return g ? g->material : Material::Concrete;
+    };
+
     // Reacts to what the session did: new geometry to upload, a fresh run to reset the camera and
     // effects for, a checkpoint reload. Call after every session operation that can change the level or
     // the player's place. False if the world could not be uploaded (the game is closing).
     const auto applySession = [&]() -> bool {
         const unsigned e = session.takeEvents();
         if (e & kWorldReplaced) {
+            audio::setAmbience(level.environment.ambience);   // wind and surf outdoors, the dripping building indoors
             if (!renderer::uploadWorld(world)) {
                 log::error("could not upload level '{}'", currentLevelId);
                 renderer::requestClose();
@@ -870,7 +878,7 @@ int main() {
                 const bool aiRan = !dev.freezeAI;
                 if (aiRan) enemies.tick(fdt, combat, world, player.position(), 1.7f);
                 if (aiRan) for (const glm::vec3& fp : enemies.footsteps())
-                    playAt3(audio::Sfx::Footstep, fp + glm::vec3(0.0f, 0.1f, 0.0f), 0.8f,
+                    playAt3(footstepFor(groundUnder(fp)), fp + glm::vec3(0.0f, 0.1f, 0.0f), 0.8f,
                                   0.75f + 0.15f * gameplayRng.uniform());
                 if (aiRan) for (const EnemyAttack& a : enemies.attacks()) {
                     if (a.ranged) {
@@ -1017,7 +1025,7 @@ int main() {
                 feel.tick(fdt, {player.velocity(), camera.yaw(), player.state(),
                                 player.grounded(), ev});
                 if (feel.footstep() && player.grounded())
-                    audio::play(audio::Sfx::Footstep, 0.45f, 0.0f, 0.9f + 0.2f * gameplayRng.uniform());
+                    audio::play(footstepFor(groundUnder(player.position())), 0.45f, 0.0f, 0.9f + 0.2f * gameplayRng.uniform());
             }
 
             // Speed-driven FOV kick, smoothed in the tick and interpolated on render. In a vehicle it
@@ -1221,7 +1229,7 @@ int main() {
                         Hud::objective("LEVEL COMPLETE", renderer::aspect(), overlay);
                     } else if (objectiveMsgTime > 0.0f) {
                         Hud::objective(objectiveMsg, renderer::aspect(), overlay);
-                    } else if (const int s = triggers.activeSector(); s >= 0) {
+                    } else if (const int s = session.hudSector(); s >= 0) {
                         const int total = enemies.totalInSector(s);
                         const int left  = enemies.aliveInSector(combat, s);
                         Hud::objective("CLEAR THE SECTOR: " + std::to_string(total - left) + "/" + std::to_string(total),

@@ -2,6 +2,7 @@
 
 #include "core/Log.hpp"
 
+#include <algorithm>
 #include <format>
 #include <utility>
 
@@ -168,6 +169,22 @@ const ui::MenuContext& GameSession::menuContext(bool fresh) {
         }
     menuInfo_.canSelectLevel = progress.hubUnlocked();
     return menuInfo_;
+}
+
+int GameSession::hudSector() const {
+    const std::vector<int> pending = triggers.pendingSectors();
+    if (pending.empty()) return -1;
+    int   best = -1;
+    float bestDist = kEngageRadius;
+    const glm::vec3 at = player.position();
+    const auto targets = combat.targets();
+    for (const Enemy& e : enemies.enemies()) {
+        if (e.sector < 0 || e.target >= targets.size() || !targets[e.target].alive()) continue;
+        if (std::find(pending.begin(), pending.end(), e.sector) == pending.end()) continue;
+        const float d = glm::length(targets[e.target].center - at);
+        if (d < bestDist) { bestDist = d; best = e.sector; }
+    }
+    return best >= 0 ? best : pending.front();
 }
 
 // ---- menu actions ------------------------------------------------------------------------------
