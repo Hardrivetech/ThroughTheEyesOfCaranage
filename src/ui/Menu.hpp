@@ -1,6 +1,9 @@
 #pragma once
 #include "core/DrawTypes.hpp"
 #include "core/InputMap.hpp"
+#include "core/VideoSettings.hpp"
+#include "ui/Options.hpp"
+#include "ui/Settings.hpp"
 
 #include <glm/glm.hpp>
 
@@ -12,29 +15,7 @@
 
 namespace carnage::ui {
 
-struct Settings {
-    // Gameplay
-    float sensitivity = 1.0f;   // multiplier on the base mouse sensitivity
-    bool  invertY     = false;
-    float shake       = 1.0f;   // camera shake / feedback multiplier
-    float flash       = 1.0f;   // muzzle-flash blind multiplier
-    // Video
-    float fov         = 90.0f;  // base vertical FOV, degrees
-    float fovKick     = 1.0f;   // speed FOV-kick multiplier
-    bool  vsync       = false;
-    // Audio
-    float volume      = 0.8f;   // master 0..1
-    float music       = 1.0f;   // menu music 0..1
-    float sfx         = 1.0f;   // effects + ambience 0..1
-    // Controls
-    InputMap keys;
-};
-
-bool loadSettings(Settings& s, const char* path);
-void saveSettings(const Settings& s, const char* path);
-
 enum class Screen { Main, Pause, Options, Playing };
-enum class Tab { Gameplay, Video, Audio, Controls };
 
 // What the game must do in response to a menu update.
 enum class MenuAction {
@@ -55,11 +36,23 @@ struct MenuInput {
     bool      clicked = false;  // left button went down this tick
     bool      held    = false;  // left button is down
     bool      esc     = false;  // escape went down this tick
-    int       key     = -1;     // first key pressed this tick (rebind capture), or -1
-    // Keyboard navigation of the main and pause menus (not the settings screen, where keys rebind).
+    int       key     = -1;     // first binding pressed this tick (a key, mouse button or wheel code, see InputMap.hpp), or -1
+    // Keyboard navigation. On the main and pause menus Up/Down/Enter move and choose rows; on the settings screen
+    // they move between settings (and Left/Right change the focused one).
     bool      up      = false;  // Up arrow or W
     bool      down    = false;  // Down arrow or S
     bool      confirm = false;  // Enter or Space
+    bool      left    = false;  // Left arrow (repeats while held)
+    bool      right   = false;  // Right arrow (repeats while held)
+    bool      pageUp  = false;
+    bool      pageDown = false;
+    bool      home    = false;
+    bool      end     = false;
+    bool      tabNext = false;  // Tab, or E
+    bool      tabPrev = false;  // Shift+Tab, or Q
+    bool      del     = false;  // Delete: empties the focused secondary binding
+    float     scroll  = 0.0f;   // wheel notches this tick, positive = up
+    float     dt      = 1.0f / 60.0f;   // seconds since the last update (the display-confirmation countdown)
 };
 
 // What the game knows that changes the menus. The game sets it (Menu::setContext); the menu never
@@ -92,10 +85,15 @@ float itemCenterY(Screen screen, std::size_t index);
 inline constexpr float kItemHalfHeight = 0.065f;
 inline float itemHalfWidth(float aspect) { return 0.74f / aspect; }
 
+// A dialog over the settings screen.
+enum class Modal { None, VideoConfirm, ResetAll };
+
 // Immediate-mode style menu: update() both handles input and rebuilds the
 // cached overlay rects, so draw() is a plain append.
 class Menu {
 public:
+    Menu();
+
     MenuAction update(const MenuInput& in, float aspect);
     void       draw(std::vector<OverlayRect>& out) const;
 
@@ -121,8 +119,25 @@ public:
 
     Settings&       settings() { return settings_; }
     const Settings& settings() const { return settings_; }
-    Tab             tab() const { return tab_; }
-    bool            capturing() const { return rebinding_ >= 0; }
+
+    // ---- the settings screen ----
+    // What the machine supports (GL limits, monitor modes); rebuilds the options table. Call before showing the screen.
+    void                          setOptionsContext(OptionsContext ctx);
+    const OptionsContext&         optionsContext() const { return optCtx_; }
+    const std::vector<OptionRow>& optionRows() const { return rows_; }
+    Tab                           tab() const { return tab_; }
+    void                          setTab(Tab t);
+    bool                          capturing() const { return rebinding_ >= 0; }
+    std::size_t                   optionFocus() const { return optFocus_; }       // position within the tab's rows
+    int                           optionScroll() const { return optScroll_; }     // first visible row
+    std::size_t                   tabRowCount() const { return tabRows_.size(); }
+    const std::string&            optionNotice() const { return optNoticeTicks_ > 0 ? optNotice_ : kNoNotice; }
+    Modal                         modal() const { return modal_; }
+    const RevertCountdown&        displayConfirm() const { return revert_; }
+    // Where settings are saved ("" = never; tests use that). Default "carnage_settings.ini" in the working directory.
+    void                          setSavePath(std::string path) { savePath_ = std::move(path); }
+    // The settings were changed on screen since the last save.
+    bool                          dirty() const { return dirty_; }
 
 private:
     static constexpr int         kNoticeTicks = 150;
@@ -133,25 +148,37 @@ private:
     void       drawItem(const MenuItem& item, float cy, bool focused);
     void       brackets(glm::vec2 lo, glm::vec2 hi, glm::vec4 color);
     void       optionsScreen();
-    void       tabGameplay();
-    void       tabVideo();
-    void       tabAudio();
-    void       tabControls();
+    void       drawOptionRow(std::size_t pos, int slot, bool focused, bool hovered);
+    void       optionsKeyboard();
+    void       optionsMouse(int hoveredSlot);
+    void       drawScrollbar();
+    void       drawModal(const MenuInput& real);
+    // Call after changing settings_: notes that something changed, and starts the display-confirmation
+    // countdown when the display mode or resolution did. `before` is the settings from before the change.
+    void       commit(const Settings& before);
+    void       applyButton(ButtonId id);
+    void       beginCapture(std::size_t pos, Slot slot);
+    void       finishCapture(int code);
+    void       setOptNotice(std::string t) { optNotice_ = std::move(t); optNoticeTicks_ = 240; }
+    void       retab();
+    void       scrollTo(int first);
+    void       focusRow(std::size_t pos);
+    void       moveFocus(int dir);
+    std::size_t firstInteractive() const;
+    bool       rowUsable(std::size_t pos) const;
+    int        maxScroll() const;
+    void       save();
 
     bool button(std::string_view label, float cy, bool danger = false, float cx = 0.0f, float halfX = -1.0f);
-    bool tabButton(Tab t, std::string_view label, float cx);
-
-    // Options rows. `cy` is the row centre; `desc` shows in the footer on hover.
-    bool row(float cy, std::string_view label, std::string_view desc);
-    bool slider(int id, float cy, std::string_view label, std::string_view desc, float& norm,
-                const std::string& value);
-    bool toggle(float cy, std::string_view label, std::string_view desc, bool on);
-    void bindingRow(float cy, std::string_view keys, std::string_view action);
-    void rebindRow(int index, float cy);
+    bool tabButton(Tab t, std::string_view label, float cx, float halfX);
 
     void textCentered(std::string_view text, float cx, float cy, float px, glm::vec4 color);
     void textLeft(std::string_view text, float x, float cy, float px, glm::vec4 color);
     void textRight(std::string_view text, float x, float cy, float px, glm::vec4 color);
+    // Text that is shrunk to fit `maxWidth` (NDC-x).
+    void textLeftFit(std::string_view text, float x, float maxWidth, float cy, float px, glm::vec4 color);
+    void textRightFit(std::string_view text, float x, float maxWidth, float cy, float px, glm::vec4 color);
+    void textCenteredFit(std::string_view text, float cx, float maxWidth, float cy, float px, glm::vec4 color);
     void rect(glm::vec2 a, glm::vec2 b, glm::vec4 c) { rects_.push_back({a, b, c}); }
     bool hover(glm::vec2 center, glm::vec2 halfNdc) const;
     void leaveOptions();
@@ -167,14 +194,32 @@ private:
     std::string notice_;
     int         noticeTicks_ = 0;
     bool      dirty_    = false;
-    int       dragging_ = -1;
-    int       rebinding_ = -1;  // Action index awaiting a key press, or -1
-    int       scroll_    = 0;   // first visible binding row
+    int       dragging_ = -1;          // row position whose slider is being dragged, or -1
+    bool      draggingScroll_ = false;
+    std::string savePath_ = "carnage_settings.ini";
+
+    // The options table and the screen's state.
+    OptionsContext          optCtx_;
+    std::vector<OptionRow>  rows_;
+    std::vector<std::size_t> tabRows_;      // indices into rows_ for tab_
+    std::size_t             optFocus_ = 0;  // position within tabRows_
+    int                     optScroll_ = 0; // first visible position
+    int                     rebinding_ = -1;     // position of the keybind row awaiting a press, or -1
+    Slot                    rebindSlot_ = Slot::Primary;
+    Slot                    bindCursor_ = Slot::Primary;   // which binding of the focused keybind row Enter / Delete act on
+    std::string             optNotice_;
+    int                     optNoticeTicks_ = 0;
+    bool                    keyboardFocus_ = false;
+    Modal                   modal_ = Modal::None;
+    int                     modalChoice_ = 0;    // focused button of the modal
+    RevertCountdown         revert_;
+
     bool      click_ = false, hoverChanged_ = false;
     int       hotId_ = -1, prevHotId_ = -1;  // hovered widget, for hover ticks
-    std::string_view hoverDesc_;
+    std::string hoverDesc_;
     MenuInput in_{};
     float     aspect_ = 16.0f / 9.0f;
+    float     tabPx_  = 0.0095f;
 
     std::vector<OverlayRect> rects_;
 };

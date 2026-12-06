@@ -87,7 +87,7 @@ void CameraFeel::tick(float dt, const Inputs& in) {
 }
 
 ShakeOffset CameraFeel::compute() const {
-    const float g = bobGain_ * (0.65f + 0.35f * sprintT_);
+    const float g = bobGain_ * (0.65f + 0.35f * sprintT_) * bobScale_;
     ShakeOffset o;
     o.translation = glm::vec3(cfg_.bobX * g * std::sin(phase_) + lagOffset_.x,
                               cfg_.bobY * g * std::cos(2.0f * phase_) + dropY_.x + lagOffset_.y,

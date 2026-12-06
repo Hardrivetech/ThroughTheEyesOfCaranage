@@ -10,6 +10,9 @@ uniform float uExposure;
 uniform float uFlash;       // muzzle blind, 0..1
 uniform float uSpeedLines;  // 0..1: radial streaks at the screen edge while moving fast
 uniform float uCrimson;     // 0..1: red vignette while the camera is shaken (damage, impacts)
+uniform float uGrain;       // film grain strength, 1 = the original look
+uniform float uVignette;    // edge darkening strength, 1 = the original look
+uniform float uStrobe;      // 1 = the speed lines re-roll 24 times a second, 0 = they hold still (reduce flashing)
 
 vec3 aces(vec3 x) {
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
@@ -41,7 +44,7 @@ void main() {
     c += uFlash * vec3(1.0, 0.82, 0.55) * 3.0 * (1.2 - length(d));
 
     float vig = smoothstep(0.30, 0.95, length(d) * 1.4142);
-    c *= 1.0 - 0.55 * vig;
+    c *= 1.0 - 0.55 * vig * uVignette;
     // Trauma bleeds the vignette crimson, strongest at the edges.
     c = mix(c, c * vec3(1.0, 0.30, 0.25) + vec3(0.28, 0.0, 0.015) * vig, uCrimson * vig * 0.65);
 
@@ -51,7 +54,7 @@ void main() {
     if (uSpeedLines > 0.0) {
         const float kStreaks = 96.0;
         float seg    = (atan(d.y, d.x) / 6.2831853 + 0.5) * kStreaks;
-        float roll   = floor(uTime * 24.0);
+        float roll   = floor(uTime * 24.0 * uStrobe);
         float streak = smoothstep(0.55, 1.0, hash12(vec2(floor(seg), roll)));
         streak      *= smoothstep(0.0, 0.5, 1.0 - abs(fract(seg) - 0.5) * 2.0);   // thin across its width
         float radial = smoothstep(0.45, 1.0, length(d) * 1.4142);
@@ -59,7 +62,7 @@ void main() {
     }
 
     float grain = hash12(gl_FragCoord.xy + fract(uTime) * 311.0) - 0.5;
-    col += grain * 0.035;
+    col += grain * 0.035 * uGrain;
 
     fragColor = vec4(col, 1.0);
 }

@@ -106,6 +106,15 @@ void MaterialTextures::release() {
     albedo_ = normal_ = mask_ = 0;
 }
 
+void MaterialTextures::setAnisotropy(float level) const {
+    if (!valid()) return;
+    GLfloat maxAniso = 1.0f;
+    glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY, &maxAniso);
+    const float v = std::clamp(level, 1.0f, std::max(maxAniso, 1.0f));
+    for (const unsigned tex : {albedo_, normal_, mask_})
+        if (tex) glTextureParameterf(tex, GL_TEXTURE_MAX_ANISOTROPY, v);
+}
+
 void MaterialTextures::bind(unsigned albedoUnit, unsigned normalUnit, unsigned maskUnit) const {
     glBindTextureUnit(albedoUnit, albedo_);
     glBindTextureUnit(normalUnit, normal_);

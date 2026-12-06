@@ -25,6 +25,9 @@ public:
     void release();
     bool valid() const { return albedo_ != 0; }
 
+    // Anisotropic filtering of the three arrays: 1 = off, otherwise the level (clamped by the GPU's limit).
+    void setAnisotropy(float level) const;
+
     // Binds the three arrays to the given texture units.
     void bind(unsigned albedoUnit, unsigned normalUnit, unsigned maskUnit) const;
 

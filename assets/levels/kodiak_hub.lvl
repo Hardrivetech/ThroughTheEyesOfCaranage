@@ -1,11 +1,20 @@
-# Kodiak Island HQ - the mission briefing headquarters. The hub between missions.
+# Kodiak Island HQ - the mission briefing headquarters. An open outpost on the island, the hub between missions.
 #
-# One level, no streaming, with an OUTDOOR half and an INDOOR half:
+# One level, no streaming. The old walled compound is the heart of it; around it the base now opens out:
 #
-#   OUTDOOR   helipad (south, where the helicopter sets you down after a mission)  ->  courtyard (middle: a small
-#             training course of cover, a vault hurdle and a ramp)  ->  training yard (east, door 1, the practice range)
-#   INDOOR    the briefing hall (north, door 0): a tile-floored room with the mission table and three mission doors
-#             (glowing frames) on its back wall: Level 01 - Escape, Operation Blackout (the open island), Operation Whiteout
+#   OUTDOOR  helipad (south) -> courtyard (a small training course) -> training yard (east, door 1, the practice range)
+#            motor pool (east, a canopy with the snowcats and jeep) -> the VEHICLE TEST TRACK (far east, a loop)
+#            fuel tanks, barracks, a watchtower, a radio mast and a container yard (west); a radar dish (north-east)
+#   INDOOR   the briefing hall (north, door 0): a tile-floored room with the mission table and three mission doors
+#            (glowing frames) on its back wall: Level 01 - Escape, Operation Blackout (the open island), Operation Whiteout
+#
+# The whole outpost sits on a wide snowfield ringed by rock, with fog thick enough to hide the far edge.
+#
+# THE TEST TRACK (counter-clockwise, 14 m wide, every road top 2 cm above the ground): from the motor pool onto the start
+# straight (speed run), east then north up the far side past an ICE PATCH, WASHBOARD bumps and a BANKED section, west along the
+# top through a SLALOM of barriers, then south down the near side over a KICKER jump to the brake zone and round again. In
+# the infield: a hill (The Summit) to climb and descend, a boulder field, and a flat skid pad. Walk up to a vehicle in the
+# motor pool and press E.
 #
 # Operations Manager Maya Vance ("Vance") runs the briefings; her prompts greet you at the helipad and in the hall.
 # The doors open by themselves when you walk up to them (an `enter` trigger with do=open_door). Each mission is a PORTAL:
@@ -17,11 +26,12 @@
 #   from_kodiak_range               the training yard, facing west (away from the gate you came out of)
 #   from_kodiak_island              the briefing hall, in front of the Blackout door, facing south
 #   from_kodiak_whiteout            the briefing hall, in front of the Whiteout door, facing south
-# The floors are carved so no two drawn top faces share a plane, and the hall floor is tile so snow cannot settle indoors.
-# Format reference: src/game/Level.hpp. Yaw is in degrees: 0 faces -Z (north), 90 faces -X, 180 faces +Z (south).
+# No two drawn top faces share a plane (roads are 2 cm above the ground, overlays are carved) and the hall and motor pool floors
+# are tile, so snow cannot settle under a roof. Format reference: src/game/Level.hpp. Yaw is in degrees: 0 faces -Z (north),
+# 90 faces -X, 180 faces +Z (south), 270 faces +X (east).
 
 level name=kodiak_hub
-environment snow=0.5 ambience=outdoor
+environment snow=0.5 ambience=outdoor visibility=420 far=600 shadow=80
 spawn pos=0,0.2,40 yaw=0
 spawn name=from_level01_escape pos=0,0.2,40 yaw=0
 spawn name=helipad pos=0,0.2,40 yaw=0
@@ -29,19 +39,30 @@ spawn name=from_kodiak_range pos=24,0,-8.5 yaw=90
 spawn name=from_kodiak_island pos=0,0,-50 yaw=180
 spawn name=from_kodiak_whiteout pos=9,0,-50 yaw=180
 
-# ---- Ground and the island's outer cliffs -------------------------------------------------
-# The ground is carved around the briefing hall (x -14..14, z -59..-30) so its floor is a different surface (tile)
-# that does not accumulate snow, and no two top faces overlap.
+# ---- The snowfield and the rock that rings it ---------------------------------------------------------------------
+# The base stands on a wide field (top 5 cm below the compound's floors, so nothing is flush) inside a ring of cliffs whose
+# far faces the fog hides. Nothing can be driven or walked out of it.
+block min=-260,-270 max=310,150 top=-0.05 base=-3 color=0.8,0.82,0.85 mat=snow_packed
+block min=-290,-290 max=-260,170 top=40 base=-3 color=0.20,0.22,0.25 mat=concrete_worn
+block min=310,-290 max=340,170 top=46 base=-3 color=0.18,0.20,0.24 mat=concrete_worn
+block min=-260,-300 max=310,-270 top=38 base=-3 color=0.22,0.24,0.27 mat=concrete_worn
+block min=-260,150 max=310,180 top=43 base=-3 color=0.20,0.22,0.25 mat=concrete_worn
+# foothills: stepped rock against the cliffs, snow-capped
+block min=-250,-262 max=-200,-232 top=6 color=0.30,0.32,0.34 mat=concrete_worn
+block min=-240,-254 max=-210,-238 top=10 color=0.90,0.92,0.95 mat=snow_packed
+block min=250,-262 max=300,-224 top=7 color=0.30,0.32,0.34 mat=concrete_worn
+block min=262,-254 max=288,-234 top=12 color=0.90,0.92,0.95 mat=snow_packed
+block min=250,112 max=300,142 top=5 color=0.30,0.32,0.34 mat=concrete_worn
+block min=-250,110 max=-205,142 top=6 color=0.30,0.32,0.34 mat=concrete_worn
+
+# ---- The compound's floors -----------------------------------------------------------------------------------------
+# The ground inside the old compound is carved around the briefing hall (x -14..14, z -59..-30) so its floor is a different
+# surface (tile) that does not accumulate snow, and no two top faces overlap.
 block min=-30,-61 max=-14,51 top=0 mat=asphalt_wet
 block min=14,-61 max=31,51 top=0 mat=asphalt_wet
 block min=-14,-30 max=14,51 top=0 mat=asphalt_wet
 block min=-14,-61 max=14,-59 top=0 mat=asphalt_wet
 block min=-14,-59 max=14,-30 top=0 color=0.38,0.38,0.36 mat=tile
-block min=-31,-61 max=-30,51 top=7 color=0.18,0.22,0.26 mat=concrete_worn
-block min=30,-61 max=31,51 top=7 color=0.18,0.22,0.26 mat=concrete_worn
-block min=-30,50 max=30,51 top=7 color=0.18,0.22,0.26 mat=concrete_worn
-block min=-30,-61 max=30,-60 top=7 color=0.18,0.22,0.26 mat=concrete_worn
-
 # ---- Helipad (south, outdoors): a grated pad with a hazard-striped rim, four glowing corner markers, a windsock mast and a couple of crates ----------
 block min=-10,30 max=10,48 top=0.2 mat=grate_industrial
 block min=-10,29 max=10,30 top=0.15 color=0.45,0.34,0.08 mat=hazard_trim
@@ -104,6 +125,209 @@ block min=28.6,-17.5 max=29.6,-16.9 top=4.2 color=0.3,2.4,3 mat=portal
 block min=28.6,-13.1 max=29.6,-12.5 top=4.2 color=0.3,2.4,3 mat=portal
 block min=28.6,-17.5 max=29.6,-12.5 top=4.8 base=4.2 color=0.3,2.4,3 mat=portal
 
+# the yard's east end (the old outer wall, kept only here, behind the range gate)
+block min=30,-31 max=31,1 top=5 color=0.48,0.48,0.46 mat=concrete_worn
+
+# ---- Motor pool (east of the courtyard): a canopy over a tile floor, open to the south, with vehicles parked under it ----
+# Walk up to a vehicle and press E. The apron and the connector road lead out to the test track.
+block min=40,8 max=70,30 top=0 color=0.38,0.38,0.36 mat=tile
+block min=40,8 max=40.6,8.6 top=4.2 color=0.30,0.30,0.32 mat=steel
+block min=40,29.4 max=40.6,30 top=4.2 color=0.30,0.30,0.32 mat=steel
+block min=54.7,8 max=55.3,8.6 top=4.2 color=0.30,0.30,0.32 mat=steel
+block min=54.7,29.4 max=55.3,30 top=4.2 color=0.30,0.30,0.32 mat=steel
+block min=69.4,8 max=70,8.6 top=4.2 color=0.30,0.30,0.32 mat=steel
+block min=69.4,29.4 max=70,30 top=4.2 color=0.30,0.30,0.32 mat=steel
+block min=40,8 max=70,30 top=4.8 base=4.2 color=0.30,0.30,0.30 mat=concrete_worn
+block min=40,8 max=70,8.6 top=4.2 color=0.30,0.30,0.32 mat=metal_rusted
+block min=41,9.6 max=44,11.6 top=1.4 base=0 color=0.25,0.25,0.28 mat=steel
+block min=66,9.6 max=69,13.6 top=1 mat=hazard_trim
+block min=40,30 max=73,36 top=0.02 mat=asphalt_wet
+block min=31,36 max=73,46 top=0.02 mat=asphalt_wet
+vehicle type=snowcat pos=47.5,0,20 yaw=180
+vehicle type=syndicate_jeep pos=62.5,0,20 yaw=180
+
+# ---- The vehicle test track: a counter-clockwise loop, 14 m wide, east of the base. Roads are 2 cm above the ground. ----
+# Start straight (the speed run): z 33..47, x 73..237, with the start line and the brake-zone stripes
+block min=73,33 max=237,47 top=0.02 mat=asphalt_wet
+block min=100,33 max=101.2,47 top=0.05 mat=hazard_trim
+block min=73,12 max=87,12.8 top=0.05 mat=hazard_trim
+block min=73,16 max=87,16.8 top=0.05 mat=hazard_trim
+block min=73,20 max=87,20.8 top=0.05 mat=hazard_trim
+block min=73,24 max=87,24.8 top=0.05 mat=hazard_trim
+# Far side, going north (x 223..237): a road, an ICE PATCH, WASHBOARD bumps, a road, a BANKED section (it leans to the east), a road
+block min=223,12 max=237,33 top=0.02 mat=asphalt_wet
+block min=223,-8 max=237,12 top=0.02 color=0.55,0.62,0.68 mat=water_ice
+block min=223,-62 max=237,-8 top=0.02 mat=asphalt_wet
+block min=223,-58 max=237,-56.8 top=0.14 color=0.30,0.30,0.30 mat=concrete_worn
+block min=223,-53 max=237,-51.8 top=0.14 color=0.30,0.30,0.30 mat=concrete_worn
+block min=223,-48 max=237,-46.8 top=0.14 color=0.30,0.30,0.30 mat=concrete_worn
+block min=223,-43 max=237,-41.8 top=0.14 color=0.30,0.30,0.30 mat=concrete_worn
+block min=223,-38 max=237,-36.8 top=0.14 color=0.30,0.30,0.30 mat=concrete_worn
+block min=223,-33 max=237,-31.8 top=0.14 color=0.30,0.30,0.30 mat=concrete_worn
+block min=223,-28 max=237,-26.8 top=0.14 color=0.30,0.30,0.30 mat=concrete_worn
+block min=223,-23 max=237,-21.8 top=0.14 color=0.30,0.30,0.30 mat=concrete_worn
+block min=223,-18 max=237,-16.8 top=0.14 color=0.30,0.30,0.30 mat=concrete_worn
+block min=223,-70 max=237,-62 top=0.02 mat=asphalt_wet
+block min=223,-110 max=237,-105 h0=0.02 h1=0.3 axis=x mat=asphalt_wet
+block min=223,-105 max=237,-100 h0=0.02 h1=0.6 axis=x mat=asphalt_wet
+block min=223,-100 max=237,-95 h0=0.02 h1=0.9 axis=x mat=asphalt_wet
+block min=223,-95 max=237,-90 h0=0.02 h1=1.2 axis=x mat=asphalt_wet
+block min=223,-90 max=237,-85 h0=0.02 h1=1.2 axis=x mat=asphalt_wet
+block min=223,-85 max=237,-80 h0=0.02 h1=0.9 axis=x mat=asphalt_wet
+block min=223,-80 max=237,-75 h0=0.02 h1=0.6 axis=x mat=asphalt_wet
+block min=223,-75 max=237,-70 h0=0.02 h1=0.3 axis=x mat=asphalt_wet
+block min=223,-120 max=237,-110 top=0.02 mat=asphalt_wet
+# Top, going west (z -134..-120): the SLALOM of barriers
+block min=73,-134 max=237,-120 top=0.02 mat=asphalt_wet
+block min=205,-131 max=206.4,-129.6 top=1 color=0.45,0.34,0.08 mat=hazard_trim
+block min=191,-123 max=192.4,-121.6 top=1 color=0.45,0.34,0.08 mat=hazard_trim
+block min=177,-131 max=178.4,-129.6 top=1 color=0.45,0.34,0.08 mat=hazard_trim
+block min=163,-123 max=164.4,-121.6 top=1 color=0.45,0.34,0.08 mat=hazard_trim
+block min=149,-131 max=150.4,-129.6 top=1 color=0.45,0.34,0.08 mat=hazard_trim
+block min=135,-123 max=136.4,-121.6 top=1 color=0.45,0.34,0.08 mat=hazard_trim
+block min=121,-131 max=122.4,-129.6 top=1 color=0.45,0.34,0.08 mat=hazard_trim
+block min=107,-123 max=108.4,-121.6 top=1 color=0.45,0.34,0.08 mat=hazard_trim
+# Near side, going south (x 73..87): a road, the KICKER jump, a road down to the brake zone
+block min=73,-120 max=87,-72 top=0.02 mat=asphalt_wet
+block min=73,-72 max=87,-58 h0=0.02 h1=3 axis=z mat=asphalt_wet
+block min=73,-58 max=87,33 top=0.02 mat=asphalt_wet
+# Infield: THE SUMMIT (a hill to climb: ramp up, plateau, ramp down), a boulder field and a flat skid pad
+block min=120,-60 max=150,-30 h0=7 h1=0 axis=z color=0.85,0.88,0.92 mat=snow_packed
+block min=120,-90 max=150,-60 top=7 color=0.90,0.92,0.95 mat=snow_packed
+block min=120,-120 max=150,-90 h0=0 h1=7 axis=z color=0.85,0.88,0.92 mat=snow_packed
+block min=145,-86 max=149,-82 top=10 base=7 color=0.30,0.30,0.32 mat=steel
+block min=146.4,-85.4 max=147.6,-83.6 top=12 base=10 color=3.2,0.2,0.1 mat=emissive
+block min=170,-12 max=174.1,-8.6 top=3 color=0.28,0.30,0.32 mat=concrete_worn
+block min=178,2 max=181.68,5.12 top=1.6 color=0.28,0.30,0.32 mat=concrete_worn
+block min=188,-18 max=191.92,-14.72 top=2.4 color=0.28,0.30,0.32 mat=concrete_worn
+block min=196,8 max=199.56,11.04 top=1.2 color=0.28,0.30,0.32 mat=concrete_worn
+block min=205,-4 max=209.04,-0.64 top=2.8 color=0.28,0.30,0.32 mat=concrete_worn
+block min=212,16 max=215.74,19.16 top=1.8 color=0.28,0.30,0.32 mat=concrete_worn
+block min=184,22 max=187.86,25.24 top=2.2 color=0.28,0.30,0.32 mat=concrete_worn
+block min=172,24 max=175.62,27.08 top=1.4 color=0.28,0.30,0.32 mat=concrete_worn
+block min=198,-28 max=202.16,-24.56 top=3.2 color=0.28,0.30,0.32 mat=concrete_worn
+block min=208,-34 max=211.65,-30.9 top=1.5 color=0.28,0.30,0.32 mat=concrete_worn
+block min=180,-40 max=183.8,-36.8 top=2 color=0.28,0.30,0.32 mat=concrete_worn
+block min=193,-48 max=196.98,-44.68 top=2.6 color=0.28,0.30,0.32 mat=concrete_worn
+
+# ---- West of the base: fuel tanks, barracks, a watchtower, a radio mast and a container yard ----
+block min=-100,25 max=-92,33 top=7 color=0.55,0.22,0.16 mat=metal_rusted
+block min=-98,27 max=-94,31 top=7.8 base=7 color=0.30,0.30,0.32 mat=steel
+block min=-86,25 max=-78,33 top=7.3 color=0.55,0.22,0.16 mat=metal_rusted
+block min=-84,27 max=-80,31 top=8.1 base=7.3 color=0.30,0.30,0.32 mat=steel
+block min=-72,25 max=-64,33 top=7.6 color=0.55,0.22,0.16 mat=metal_rusted
+block min=-70,27 max=-66,31 top=8.4 base=7.6 color=0.30,0.30,0.32 mat=steel
+block min=-100,36 max=-64,37.2 top=1.2 mat=hazard_trim
+block min=-100,20 max=-64,21 top=0.8 color=0.40,0.40,0.38 mat=concrete_worn
+block min=-140,-30 max=-118,-18 top=3.4 color=0.46,0.46,0.44 mat=concrete_worn
+block min=-141,-31 max=-117,-17 top=3.8 base=3.4 color=0.30,0.22,0.18 mat=metal_rusted
+block min=-137,-17.9 max=-133,-17.8 top=2.4 base=1.6 color=2.2,1.8,0.8 mat=emissive
+block min=-125,-17.9 max=-121,-17.8 top=2.4 base=1.6 color=2.2,1.8,0.8 mat=emissive
+block min=-112,-30 max=-90,-18 top=3.4 color=0.46,0.46,0.44 mat=concrete_worn
+block min=-113,-31 max=-89,-17 top=3.8 base=3.4 color=0.30,0.22,0.18 mat=metal_rusted
+block min=-109,-17.9 max=-105,-17.8 top=2.4 base=1.6 color=2.2,1.8,0.8 mat=emissive
+block min=-97,-17.9 max=-93,-17.8 top=2.4 base=1.6 color=2.2,1.8,0.8 mat=emissive
+block min=-84,-30 max=-62,-18 top=3.4 color=0.46,0.46,0.44 mat=concrete_worn
+block min=-85,-31 max=-61,-17 top=3.8 base=3.4 color=0.30,0.22,0.18 mat=metal_rusted
+block min=-81,-17.9 max=-77,-17.8 top=2.4 base=1.6 color=2.2,1.8,0.8 mat=emissive
+block min=-69,-17.9 max=-65,-17.8 top=2.4 base=1.6 color=2.2,1.8,0.8 mat=emissive
+# The watchtower: legs, a grated platform at 9.1 m, a roof, and a flight of stairs (each step 0.35 m, under the step height)
+block min=-61,-51 max=-60.4,-50.4 top=8.6 color=0.30,0.30,0.32 mat=steel
+block min=-61,-43.6 max=-60.4,-43 top=8.6 color=0.30,0.30,0.32 mat=steel
+block min=-53.6,-51 max=-53,-50.4 top=8.6 color=0.30,0.30,0.32 mat=steel
+block min=-53.6,-43.6 max=-53,-43 top=8.6 color=0.30,0.30,0.32 mat=steel
+block min=-61,-51 max=-53,-43 top=9.1 base=8.6 mat=grate_industrial
+block min=-61,-51 max=-60.4,-50.4 top=11.8 base=9.1 color=0.30,0.30,0.32 mat=steel
+block min=-61,-43.6 max=-60.4,-43 top=11.8 base=9.1 color=0.30,0.30,0.32 mat=steel
+block min=-53.6,-51 max=-53,-50.4 top=11.8 base=9.1 color=0.30,0.30,0.32 mat=steel
+block min=-53.6,-43.6 max=-53,-43 top=11.8 base=9.1 color=0.30,0.30,0.32 mat=steel
+block min=-62,-52 max=-52,-42 top=12.4 base=11.8 color=0.30,0.30,0.32 mat=steel
+block min=-53,-49 max=-52.2,-46.5 top=8.75 color=0.25,0.25,0.28 mat=steel
+block min=-52.2,-49 max=-51.4,-46.5 top=8.4 color=0.25,0.25,0.28 mat=steel
+block min=-51.4,-49 max=-50.6,-46.5 top=8.05 color=0.25,0.25,0.28 mat=steel
+block min=-50.6,-49 max=-49.8,-46.5 top=7.7 color=0.25,0.25,0.28 mat=steel
+block min=-49.8,-49 max=-49,-46.5 top=7.35 color=0.25,0.25,0.28 mat=steel
+block min=-49,-49 max=-48.2,-46.5 top=7 color=0.25,0.25,0.28 mat=steel
+block min=-48.2,-49 max=-47.4,-46.5 top=6.65 color=0.25,0.25,0.28 mat=steel
+block min=-47.4,-49 max=-46.6,-46.5 top=6.3 color=0.25,0.25,0.28 mat=steel
+block min=-46.6,-49 max=-45.8,-46.5 top=5.95 color=0.25,0.25,0.28 mat=steel
+block min=-45.8,-49 max=-45,-46.5 top=5.6 color=0.25,0.25,0.28 mat=steel
+block min=-45,-49 max=-44.2,-46.5 top=5.25 color=0.25,0.25,0.28 mat=steel
+block min=-44.2,-49 max=-43.4,-46.5 top=4.9 color=0.25,0.25,0.28 mat=steel
+block min=-43.4,-49 max=-42.6,-46.5 top=4.55 color=0.25,0.25,0.28 mat=steel
+block min=-42.6,-49 max=-41.8,-46.5 top=4.2 color=0.25,0.25,0.28 mat=steel
+block min=-41.8,-49 max=-41,-46.5 top=3.85 color=0.25,0.25,0.28 mat=steel
+block min=-41,-49 max=-40.2,-46.5 top=3.5 color=0.25,0.25,0.28 mat=steel
+block min=-40.2,-49 max=-39.4,-46.5 top=3.15 color=0.25,0.25,0.28 mat=steel
+block min=-39.4,-49 max=-38.6,-46.5 top=2.8 color=0.25,0.25,0.28 mat=steel
+block min=-38.6,-49 max=-37.8,-46.5 top=2.45 color=0.25,0.25,0.28 mat=steel
+block min=-37.8,-49 max=-37,-46.5 top=2.1 color=0.25,0.25,0.28 mat=steel
+block min=-37,-49 max=-36.2,-46.5 top=1.75 color=0.25,0.25,0.28 mat=steel
+block min=-36.2,-49 max=-35.4,-46.5 top=1.4 color=0.25,0.25,0.28 mat=steel
+block min=-35.4,-49 max=-34.6,-46.5 top=1.05 color=0.25,0.25,0.28 mat=steel
+block min=-34.6,-49 max=-33.8,-46.5 top=0.7 color=0.25,0.25,0.28 mat=steel
+block min=-33.8,-49 max=-33,-46.5 top=0.35 color=0.25,0.25,0.28 mat=steel
+block min=-33,-49 max=-32.2,-46.5 top=0 color=0.25,0.25,0.28 mat=steel
+# The radio mast and its beacon
+block min=-47,-97 max=-41,-91 top=1.2 color=0.40,0.40,0.38 mat=concrete_worn
+block min=-45,-95 max=-43,-93 top=38 base=1.2 color=0.30,0.30,0.32 mat=steel
+block min=-44.5,-94.5 max=-43.5,-93.5 top=40 base=38 color=3.2,0.2,0.1 mat=emissive
+# The container yard
+block min=-150,-90 max=-138,-87.4 top=2.6 color=0.55,0.18,0.12 mat=metal_rusted
+block min=-149,-90 max=-137,-87.4 top=5.2 base=2.6 color=0.45,0.34,0.22 mat=metal_rusted
+block min=-136,-90 max=-124,-87.4 top=2.6 color=0.12,0.30,0.45 mat=metal_rusted
+block min=-122,-90 max=-110,-87.4 top=2.6 color=0.45,0.34,0.22 mat=metal_rusted
+block min=-121,-90 max=-109,-87.4 top=5.2 base=2.6 color=0.50,0.45,0.15 mat=metal_rusted
+block min=-150,-84 max=-138,-81.4 top=2.6 color=0.12,0.30,0.45 mat=metal_rusted
+block min=-136,-84 max=-124,-81.4 top=2.6 color=0.45,0.34,0.22 mat=metal_rusted
+block min=-135,-84 max=-123,-81.4 top=5.2 base=2.6 color=0.50,0.45,0.15 mat=metal_rusted
+block min=-122,-84 max=-110,-81.4 top=2.6 color=0.20,0.38,0.22 mat=metal_rusted
+block min=-150,-78 max=-138,-75.4 top=2.6 color=0.45,0.34,0.22 mat=metal_rusted
+block min=-149,-78 max=-137,-75.4 top=5.2 base=2.6 color=0.50,0.45,0.15 mat=metal_rusted
+block min=-136,-78 max=-124,-75.4 top=2.6 color=0.20,0.38,0.22 mat=metal_rusted
+block min=-122,-78 max=-110,-75.4 top=2.6 color=0.50,0.45,0.15 mat=metal_rusted
+block min=-121,-78 max=-109,-75.4 top=5.2 base=2.6 color=0.12,0.30,0.45 mat=metal_rusted
+block min=-150,-72 max=-138,-69.4 top=2.6 color=0.20,0.38,0.22 mat=metal_rusted
+block min=-136,-72 max=-124,-69.4 top=2.6 color=0.50,0.45,0.15 mat=metal_rusted
+block min=-135,-72 max=-123,-69.4 top=5.2 base=2.6 color=0.12,0.30,0.45 mat=metal_rusted
+block min=-122,-72 max=-110,-69.4 top=2.6 color=0.55,0.18,0.12 mat=metal_rusted
+block min=-150,-66 max=-138,-63.4 top=2.6 color=0.50,0.45,0.15 mat=metal_rusted
+block min=-149,-66 max=-137,-63.4 top=5.2 base=2.6 color=0.12,0.30,0.45 mat=metal_rusted
+block min=-136,-66 max=-124,-63.4 top=2.6 color=0.55,0.18,0.12 mat=metal_rusted
+block min=-122,-66 max=-110,-63.4 top=2.6 color=0.12,0.30,0.45 mat=metal_rusted
+block min=-121,-66 max=-109,-63.4 top=5.2 base=2.6 color=0.20,0.38,0.22 mat=metal_rusted
+# A radar dish north-east of the base
+block min=49,-96 max=51,-94 top=10 color=0.30,0.30,0.32 mat=steel
+block min=38,-107 max=62,-83 top=11 base=10 color=0.62,0.62,0.66 mat=steel
+block min=44,-101 max=56,-89 top=12.2 base=11 color=0.55,0.55,0.58 mat=steel
+block min=49.5,-95.5 max=50.5,-94.5 top=17 base=12.2 color=3.2,0.2,0.1 mat=emissive
+
+# ---- Lights (the nearest few are used per frame) ----
+light pos=47,3.8,20 color=9,8,6 radius=24
+light pos=63,3.8,20 color=9,8,6 radius=24
+light pos=95,6,40 color=9,8,6 radius=34
+light pos=160,6,40 color=9,8,6 radius=34
+light pos=230,6,-40 color=9,8,6 radius=34
+light pos=160,6,-127 color=9,8,6 radius=34
+light pos=80,6,-40 color=9,8,6 radius=34
+light pos=135,9,-60 color=9,8,6 radius=34
+light pos=-100,6,10 color=9,8,6 radius=30
+light pos=-60,6,-30 color=9,8,6 radius=30
+light pos=-130,6,-60 color=9,8,6 radius=30
+light pos=50,6,-80 color=9,2,1.5 radius=30
+
+# ---- Test-track prompts and checkpoints ----
+trigger when=enter min=36,-1,10 max=70,4,32 do=prompt time=9 text="MOTOR POOL: WALK UP TO A VEHICLE AND PRESS E. THE TEST TRACK IS EAST ALONG THE ROAD"
+trigger when=enter min=75,-1,34 max=99,4,46 do=prompt time=9 text="TEST TRACK: DRIVE THE LOOP COUNTER-CLOCKWISE. ICE, BUMPS, BANKING, A SLALOM AND A JUMP"
+trigger when=enter min=223,-1,0 max=237,4,11 do=prompt time=8 text="ICE PATCH: LITTLE GRIP. THE SNOWCAT COPES BETTER THAN THE JEEP"
+trigger when=enter min=223,-1,-30 max=237,4,-16 do=prompt time=7 text="WASHBOARD BUMPS AHEAD"
+trigger when=enter min=223,-1,-70 max=237,4,-62 do=prompt time=7 text="BANKED TURN: HOLD YOUR LINE"
+trigger when=enter min=200,-1,-133 max=222,4,-121 do=prompt time=7 text="SLALOM: WEAVE THE BARRIERS"
+trigger when=enter min=73,-1,-92 max=87,4,-78 do=prompt time=7 text="KICKER JUMP AHEAD: HIT IT FAST"
+trigger when=enter min=100,-1,-60 max=118,4,-32 do=prompt time=8 text="THE SUMMIT: CLIMB THE HILL IN THE INFIELD, THEN DRIVE DOWN THE FAR SIDE"
+trigger when=enter min=36,-1,10 max=70,3,32 do=checkpoint point=55,0,26
+trigger when=enter min=88,-1,34 max=100,3,46 do=checkpoint point=92,0.02,40
+
 # ---- Lights ----------------------------------------------------------------------------------
 light pos=0,7,40 color=9,8,6 radius=24
 light pos=-13,6,34 color=9,2,1.2 radius=14
@@ -148,3 +372,64 @@ trigger when=enter min=-12,-1,-54 max=-6,4,-47 do=prompt time=9 text="LEVEL 01 -
 trigger when=enter min=-3,-1,-54 max=3,4,-47 do=prompt time=9 text="OPERATION BLACKOUT: SILENCE THE RADAR STATION ON KODIAK ISLAND"
 trigger when=enter min=6,-1,-54 max=12,4,-47 do=prompt time=9 text="OPERATION WHITEOUT: BREAK THE ROADBLOCK IN THE MOUNTAIN PASS"
 trigger when=enter min=20,-1,-17 max=26,4,-13 do=prompt time=9 text="WALK INTO THE GATE FOR THE PROVING GROUND (PRACTICE RANGE)"
+
+# ---- Realistic dressing: 3D models (assets/models, CC0 Poly Haven; see assets/models/CREDITS.txt) --------------------------------
+# `solid=` gives a model a collision box (w,d,h in metres) so it is not walked through. Props under a roof take snow=0.
+# Helipad: a fuel and supply dump beside the pad, a generator, flood lights and a gas bottle on the far side
+prop model=barrel_a pos=-16,0,36 yaw=40 solid=0.62,0.62,0.88
+prop model=barrel_b pos=-16.9,0,36.9 yaw=80 solid=0.55,0.55,0.88
+prop model=barrel_c pos=-15.4,0,37.4 yaw=120 solid=0.65,0.65,0.93
+prop model=jerrycan pos=-14.6,0,35.2 yaw=35 solid=0.38,0.2,0.46
+prop model=jerrycan_green pos=-14.2,0,35.8 yaw=-20 solid=0.36,0.2,0.5
+prop model=generator pos=16.5,0,38 yaw=270 solid=0.82,0.58,0.58
+prop model=flood_lights pos=15,0,42 yaw=200 solid=0.7,0.7,1.8
+prop model=propane_tank pos=18,0,36 yaw=0 solid=0.36,0.36,0.55
+prop model=crate_wood pos=-23,0,46.5 yaw=12 solid=0.84,0.42,0.34
+# Courtyard: two oil drums as extra cover for the training course
+prop model=barrel_a pos=-7,0,-8 yaw=40 solid=0.62,0.62,0.88
+prop model=barrel_b pos=7.5,0,5 yaw=10 solid=0.55,0.55,0.88
+# Motor pool (under the canopy): a workshop corner along the back wall, and caged work lights hanging from the roof
+prop model=tool_cart pos=51,0,10.4 yaw=180 snow=0 solid=1.3,0.76,0.96
+prop model=compressor pos=57.5,0,10.5 yaw=180 snow=0 solid=0.9,1.8,1.2
+prop model=tyre pos=62,0,10 yaw=90 snow=0 solid=0.62,0.2,0.62
+prop model=tyre pos=62.35,0.6,10.35 yaw=75 snow=0
+prop model=jerrycan_green pos=54.5,0,9.9 yaw=15 snow=0 solid=0.36,0.2,0.5
+prop model=caged_light pos=47.5,4.1,19.5 snow=0
+prop model=caged_light pos=62.5,4.1,19.5 snow=0
+# The road to the test track: concrete jersey barriers in groups along its south edge, with the vehicle lanes (x 45-50 and 60-65) left open
+prop model=road_barrier pos=34.0,0,47.4 yaw=90 solid=1.55,0.6,0.8
+prop model=road_barrier_b pos=36.8,0,47.4 yaw=90 solid=1.55,0.5,1.1
+prop model=road_barrier pos=39.6,0,47.4 yaw=90 solid=1.55,0.6,0.8
+prop model=road_barrier_b pos=42.4,0,47.4 yaw=90 solid=1.55,0.5,1.1
+prop model=road_barrier pos=52.0,0,47.4 yaw=90 solid=1.55,0.6,0.8
+prop model=road_barrier_b pos=54.8,0,47.4 yaw=90 solid=1.55,0.5,1.1
+prop model=road_barrier pos=57.6,0,47.4 yaw=90 solid=1.55,0.6,0.8
+prop model=road_barrier_b pos=68.0,0,47.4 yaw=90 solid=1.55,0.5,1.1
+prop model=road_barrier pos=70.8,0,47.4 yaw=90 solid=1.55,0.6,0.8
+# West: a propane store and drums at the fuel tanks, a hydrant by the road
+prop model=propane_tank pos=-91.0,0,22.6 yaw=0 solid=0.36,0.36,0.55
+prop model=propane_tank pos=-90.2,0,22.6 yaw=50 solid=0.36,0.36,0.55
+prop model=propane_tank pos=-89.4,0,22.6 yaw=100 solid=0.36,0.36,0.55
+prop model=propane_tank pos=-88.6,0,22.6 yaw=150 solid=0.36,0.36,0.55
+prop model=barrel_a pos=-70,0,35 yaw=0 solid=0.62,0.62,0.88
+prop model=barrel_c pos=-69,0,35.6 yaw=60 solid=0.65,0.65,0.93
+prop model=hydrant pos=-62,0,34 yaw=90 solid=0.5,0.5,0.8
+# The barracks yard: supply crates, ammunition, a medical box and bins in front of the three huts
+prop model=military_crate pos=-128,0,-15 yaw=8 solid=1.26,0.54,0.46
+prop model=ammo_box pos=-128.4,0.46,-15 yaw=30
+prop model=military_crate_old pos=-101,0,-15.5 yaw=-12 solid=1.8,1.0,0.3
+prop model=medical_box pos=-73,0,-15.4 yaw=20 solid=0.52,0.36,0.1
+prop model=trash_can pos=-107,0,-15.2 yaw=0 solid=0.7,0.7,0.91
+prop model=trash_can pos=-105.6,0,-15.6 yaw=40 solid=0.7,0.7,0.91
+prop model=crate_plastic pos=-79,0,-15.3 yaw=5 solid=0.32,0.42,0.26
+# The watchtower base and the container yard
+prop model=crate_wood pos=-57,0,-40 yaw=20 solid=0.84,0.42,0.34
+prop model=barrel_b pos=-58.6,0,-40.8 yaw=0 solid=0.55,0.55,0.88
+prop model=flood_lights pos=-50,0,-53 yaw=0 solid=0.7,0.7,1.8
+prop model=barrel_a pos=-131,0,-60.8 yaw=0 solid=0.62,0.62,0.88
+prop model=barrel_c pos=-129.8,0,-61.2 yaw=70 solid=0.65,0.65,0.93
+prop model=jerrycan pos=-128.6,0,-60.9 yaw=25 solid=0.38,0.2,0.46
+# The briefing hall: a comms cart with a field radio in the south-west corner (indoors: no snow)
+prop model=tool_cart pos=-12,0,-35.5 yaw=90 snow=0 solid=0.76,1.3,0.96
+prop model=radio pos=-12,0.96,-35.5 yaw=70 snow=0
+prop model=ammo_box pos=-12.2,0.96,-34.9 yaw=0 snow=0

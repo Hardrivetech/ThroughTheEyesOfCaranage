@@ -4,6 +4,9 @@
 
 #include <glm/glm.hpp>
 
+#include <algorithm>
+#include <cmath>
+
 namespace carnage {
 
 // Damped harmonic oscillator, semi-implicit Euler (stable while omega*dt < ~1):
@@ -68,12 +71,14 @@ public:
     ShakeOffset sample(float alpha) const;
     bool        footstep() const { return footstep_; }
     float       bobPhase() const { return phase_; }
+    // Scales the head bob (the periodic sway while running) without touching landings, lag or tilt. 0 = none.
+    void        setBobScale(float k) { bobScale_ = std::isfinite(k) ? std::clamp(k, 0.0f, 2.0f) : 1.0f; }
 
 private:
     ShakeOffset compute() const;
 
     CameraFeelConfig cfg_;
-    float phase_ = 0.0f, bobGain_ = 0.0f, sprintT_ = 0.0f;
+    float phase_ = 0.0f, bobGain_ = 0.0f, sprintT_ = 0.0f, bobScale_ = 1.0f;
     float prevYaw_ = 0.0f;
     bool  haveYaw_ = false, footstep_ = false;
     glm::vec3 lagVel_{0.0f}, lagOffset_{0.0f};

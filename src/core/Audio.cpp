@@ -1,7 +1,9 @@
 #include "core/Audio.hpp"
 #include "core/AmbientSynth.hpp"
+#include "core/AudioMix.hpp"
 #include "core/Log.hpp"
 #include "core/Spatial.hpp"
+#include "core/Voice.hpp"
 
 #define MA_NO_ENCODING
 #define MA_NO_ENGINE
@@ -18,6 +20,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -68,6 +71,10 @@ struct State {
     std::atomic<float> master{0.8f};
     std::atomic<float> musicVol{1.0f};
     std::atomic<float> sfxVol{1.0f};
+    std::atomic<float> ambVol{1.0f};                       // background beds (hum, wind, rotor)
+    std::atomic<float> duckTo{duckLevel(kDefaultDuckStrength)};   // ambience / music level while a spoken line plays
+    std::atomic<bool>  suspended{false};                   // mute: the window is in the background and the player wants silence
+    float              focusGain = 1.0f;                   // audio thread only: that mute, eased
 
     // Main-menu music: interleaved stereo s16, decoded once at init.
     std::vector<std::int16_t> music;
@@ -81,6 +88,23 @@ struct State {
     float                     indoorMix  = 1.0f;     // audio thread only: how loud each bed is now
     float                     outdoorMix = 0.0f;
     Listener                  listener{};  // game thread only
+
+    // Dialogue: a single channel. The game thread decodes a clip into `clips` (node-stable, so the pointers
+    // stay valid) and hands the audio thread a pointer through `voicePending`; `voiceSeq` says there is news.
+    std::map<std::string, std::vector<float>, std::less<>> clips;  // game thread only
+    std::atomic<const std::vector<float>*> voicePending{nullptr};
+    std::atomic<float>         voicePendingGain{1.0f};
+    std::atomic<std::uint32_t> voiceSeq{0};
+    std::atomic<float>         voiceVol{1.0f};
+    std::atomic<bool>          voicePlaying{false};
+    const std::vector<float>*  voiceData = nullptr;   // audio thread only from here down
+    const std::vector<float>*  voiceNext = nullptr;
+    float                      voiceNextGain = 1.0f, voiceGain = 1.0f;
+    double                     voicePos = 0.0;
+    float                      voiceLevel = 0.0f;     // fade, 0..1
+    bool                       voiceSwitching = false;
+    std::uint32_t              voiceSeqSeen = 0;
+    float                      duck = 1.0f;           // how loud the beds and music are while someone speaks
 };
 
 State g;
@@ -396,6 +420,7 @@ void dataCallback(ma_device*, void* out, const void*, ma_uint32 frames) {
     const float master = g.master.load(std::memory_order_relaxed);
     const float sfxVol = g.sfxVol.load(std::memory_order_relaxed);
     const float musVol = g.musicVol.load(std::memory_order_relaxed);
+    const float ambVol = g.ambVol.load(std::memory_order_relaxed);
 
     // Menu music crossfades with the ambience (~0.8 s).
     const bool  wantMusic = g.menuMusic.load(std::memory_order_relaxed) && !g.music.empty();
@@ -412,10 +437,22 @@ void dataCallback(ma_device*, void* out, const void*, ma_uint32 frames) {
     g.rotorMix   = stepToward(g.rotorMix, g.rotorLevel.load(std::memory_order_relaxed),
                               static_cast<float>(frames) / (0.25f * static_cast<float>(kRate)));
 
+    // Dialogue: pick up a new request (or a stop), and duck the beds and music while a line is audible.
+    const std::uint32_t seq = g.voiceSeq.load(std::memory_order_acquire);
+    if (seq != g.voiceSeqSeen) {
+        g.voiceSeqSeen    = seq;
+        g.voiceNext       = g.voicePending.load(std::memory_order_acquire);
+        g.voiceNextGain   = g.voicePendingGain.load(std::memory_order_relaxed);
+        g.voiceSwitching  = true;   // fade the current line out (if any), then start the new one
+    }
+    g.duck = stepToward(g.duck, g.voiceData && g.voiceLevel > 0.0f ? g.duckTo.load(std::memory_order_relaxed) : 1.0f,
+                        static_cast<float>(frames) / (0.3f * static_cast<float>(kRate)));
+
     for (Voice& v : g.voices) {
         if (!v.data) continue;
         const float  bedGain = v.bed == 1 ? g.indoorMix : (v.bed == 2 ? g.outdoorMix : (v.bed == 3 ? g.rotorMix : 1.0f));
-        const float  vg = (v.loop ? g.ambGain * bedGain : 1.0f) * sfxVol;
+        // Beds follow the ambience volume, one-shots the effects volume.
+        const float  vg = v.loop ? g.ambGain * bedGain * g.duck * ambVol : sfxVol;
         const auto&  d = *v.data;
         const double n = static_cast<double>(d.size());
         for (ma_uint32 i = 0; i < frames; ++i) {
@@ -440,14 +477,43 @@ void dataCallback(ma_device*, void* out, const void*, ma_uint32 frames) {
         for (ma_uint32 i = 0; i < frames && total > 0; ++i) {
             g.musicGain += std::clamp((wantMusic ? 1.0f : 0.0f) - g.musicGain, -step, step);
             if (g.musicFrame >= total) g.musicFrame = 0;  // loop
-            const float k = g.musicGain * kMusicVol * musVol;
+            const float k = g.musicGain * kMusicVol * musVol * g.duck;
             o[2 * i]     += static_cast<float>(g.music[2 * g.musicFrame]) * k;
             o[2 * i + 1] += static_cast<float>(g.music[2 * g.musicFrame + 1]) * k;
             ++g.musicFrame;
         }
         if (!wantMusic && g.musicGain <= 0.0f) g.musicFrame = 0;
     }
-    for (ma_uint32 i = 0; i < frames * 2; ++i) o[i] = std::tanh(o[i] * master);
+    // The spoken line, centred, in front of everything.
+    {
+        const float vol  = g.voiceVol.load(std::memory_order_relaxed);
+        const float ramp = 1.0f / (0.015f * static_cast<float>(kRate));   // 15 ms in or out
+        for (ma_uint32 i = 0; i < frames; ++i) {
+            const bool  audible = g.voiceData && !g.voiceSwitching;
+            g.voiceLevel = std::clamp(g.voiceLevel + (audible ? ramp : -ramp), 0.0f, 1.0f);
+            if (g.voiceSwitching && g.voiceLevel <= 0.0f) {   // the old line has faded out: start the new one
+                g.voiceData      = g.voiceNext;
+                g.voiceGain      = g.voiceNextGain;
+                g.voicePos       = 0.0;
+                g.voiceSwitching = false;
+            }
+            if (!g.voiceData || g.voiceLevel <= 0.0f) continue;
+            const auto& d = *g.voiceData;
+            const auto  idx = static_cast<std::size_t>(g.voicePos);
+            if (idx >= d.size()) { g.voiceData = nullptr; g.voiceLevel = 0.0f; continue; }
+            // the last 15 ms of a clip fade out too, so a clip never ends on a click
+            const float tail = std::min(1.0f, static_cast<float>(d.size() - idx) * ramp);
+            const float s = d[idx] * g.voiceGain * vol * std::min(g.voiceLevel, tail);
+            o[2 * i] += s;
+            o[2 * i + 1] += s;
+            g.voicePos += 1.0;
+        }
+        g.voicePlaying.store(g.voiceData != nullptr, std::memory_order_relaxed);
+    }
+    g.focusGain = stepToward(g.focusGain, g.suspended.load(std::memory_order_relaxed) ? 0.0f : 1.0f,
+                             static_cast<float>(frames) / (0.05f * static_cast<float>(kRate)));   // 50 ms: no click
+    const float outGain = master * g.focusGain;
+    for (ma_uint32 i = 0; i < frames * 2; ++i) o[i] = std::tanh(o[i] * outGain);
 }
 
 } // namespace
@@ -487,6 +553,9 @@ void shutdown() {
         g.deviceOpen = false;
     }
     for (auto& b : g.bank) { b.clear(); b.shrink_to_fit(); }
+    g.voiceData = g.voiceNext = nullptr;
+    g.voicePending.store(nullptr);
+    g.clips.clear();
     g.music.clear();
     g.music.shrink_to_fit();
 }
@@ -499,6 +568,45 @@ void play(Sfx sfx, float gain, float pan, float pitch, float lpCoeff) {
     g.queue[h & (kQueueSize - 1)] = {sfx, gain, pan, pitch, lpCoeff};
     g.head.store(h + 1, std::memory_order_release);
 }
+
+bool playVoice(std::string_view clip, float gain) {
+    if (!g.deviceOpen || !voice::validClipName(clip)) return false;
+    auto it = g.clips.find(clip);
+    if (it == g.clips.end()) {
+        const std::string path = std::string(CARNAGE_ASSET_DIR) + "/audio/voice/" + std::string(clip) + ".wav";
+        ma_decoder_config cfg = ma_decoder_config_init(ma_format_f32, 1, kRate);
+        ma_decoder dec;
+        if (ma_decoder_init_file(path.c_str(), &cfg, &dec) != MA_SUCCESS) {
+            log::warn("Voice: cannot open {}.wav", clip);
+            return false;
+        }
+        std::vector<float> pcm;
+        std::vector<float> chunk(8192);
+        for (;;) {
+            ma_uint64 got = 0;
+            ma_decoder_read_pcm_frames(&dec, chunk.data(), chunk.size(), &got);
+            if (got == 0) break;
+            pcm.insert(pcm.end(), chunk.begin(), chunk.begin() + static_cast<std::ptrdiff_t>(got));
+            if (pcm.size() > static_cast<std::size_t>(kRate) * 120) break;   // two minutes is not a line of dialogue
+        }
+        ma_decoder_uninit(&dec);
+        if (pcm.empty()) { log::warn("Voice: {}.wav is empty", clip); return false; }
+        it = g.clips.emplace(std::string(clip), std::move(pcm)).first;
+    }
+    g.voicePending.store(&it->second, std::memory_order_relaxed);
+    g.voicePendingGain.store(std::clamp(gain, 0.0f, 2.0f), std::memory_order_relaxed);
+    g.voiceSeq.fetch_add(1, std::memory_order_release);
+    return true;
+}
+
+void stopVoice() {
+    g.voicePending.store(nullptr, std::memory_order_relaxed);
+    g.voiceSeq.fetch_add(1, std::memory_order_release);
+}
+
+bool voiceActive() { return g.voicePlaying.load(std::memory_order_relaxed); }
+void setVoiceVolume(float v) { g.voiceVol.store(std::isnan(v) ? 1.0f : std::clamp(v, 0.0f, 1.0f), std::memory_order_relaxed); }
+float voiceVolume() { return g.voiceVol.load(std::memory_order_relaxed); }
 
 void setMenuMusic(bool on) { g.menuMusic.store(on, std::memory_order_relaxed); }
 
@@ -520,6 +628,9 @@ void playAt(Sfx sfx, const glm::vec3& pos, float gain, float pitch, float occlus
 
 void setMusicVolume(float v) { g.musicVol.store(std::clamp(v, 0.0f, 1.0f), std::memory_order_relaxed); }
 void setSfxVolume(float v)   { g.sfxVol.store(std::clamp(v, 0.0f, 1.0f), std::memory_order_relaxed); }
+void setAmbienceVolume(float v) { g.ambVol.store(std::isnan(v) ? 1.0f : std::clamp(v, 0.0f, 1.0f), std::memory_order_relaxed); }
+void setDuckStrength(float s) { g.duckTo.store(duckLevel(s), std::memory_order_relaxed); }
+void setSuspended(bool on) { g.suspended.store(on, std::memory_order_relaxed); }
 
 void setMasterVolume(float v) { g.master.store(std::clamp(v, 0.0f, 1.0f) * 1.25f, std::memory_order_relaxed); }
 float masterVolume() { return g.master.load(std::memory_order_relaxed) / 1.25f; }

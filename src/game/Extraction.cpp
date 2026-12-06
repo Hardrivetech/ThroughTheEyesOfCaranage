@@ -22,9 +22,9 @@ constexpr float kPi = 3.14159265358979f;
 constexpr float kLandStart = 6.0f, kLandEnd = 8.0f, kLiftStart = 11.2f;
 
 const ExtractionLine kLines[] = {
-    {"VANCE: HQ TO CARNAGE. I SEE YOU. HOLD POSITION, I AM COMING IN.", 2.0f, 5.2f},
-    {"VANCE: THAT WAS THE LAST OF THEM. GOOD WORK, CARNAGE. GET IN.", 8.8f, 11.0f},
-    {"VANCE: THE BRIEFING TABLE IS WAITING. BUCKLE UP, WE ARE GOING HOME.", 11.2f, 14.4f},
+    {"VANCE: HQ TO CARNAGE. I SEE YOU. HOLD POSITION, I AM COMING IN.", 1.8f, 5.8f},
+    {"VANCE: GOOD WORK, CARNAGE. GET IN.", 8.7f, 11.0f},
+    {"VANCE: THE BRIEFING TABLE IS WAITING. BUCKLE UP, WE ARE GOING HOME.", 11.2f, 14.8f},
 };
 
 // The rescue variant (Level 01): Vance comes in on foot, grabs the player and pulls them out, then the helicopter in the yard.
@@ -37,9 +37,9 @@ const ExtractionLine kLines[] = {
 //   13.6-14.2  the door shuts; 13.8-17.6 it lifts off and climbs away; fade to black over the last second
 constexpr float kRescueYardShift = 2.6f;   // yard time t is the standard pickup's time t - 2.6 (door already opening, skids down)
 const ExtractionLine kRescueLines[] = {
-    {"VANCE: CARNAGE! STAY WITH ME. THIS PLACE IS LOCKING DOWN.", 2.0f, 5.0f},
-    {"VANCE: ON YOUR FEET. I AM GETTING YOU OUT. MOVE!", 6.7f, 8.9f},
-    {"VANCE: KEEP RUNNING. THE YARD IS CLEAR AND THE BIRD IS WAITING.", 9.0f, 10.9f},
+    {"VANCE: CARNAGE! STAY WITH ME. THIS PLACE IS LOCKING DOWN.", 1.8f, 5.4f},
+    {"VANCE: ON YOUR FEET. I AM GETTING YOU OUT. MOVE!", 6.6f, 9.0f},
+    {"VANCE: KEEP RUNNING. THE BIRD IS WAITING.", 9.0f, 11.0f},
     {"VANCE: IN! GO, GO, GO!", 11.3f, 13.3f},
     {"VANCE: HQ, I HAVE HIM. WE ARE LEAVING.", 14.4f, 16.5f},
 };

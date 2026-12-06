@@ -4,6 +4,8 @@
 
 #include <glm/glm.hpp>
 
+#include <string_view>
+
 namespace carnage::audio {
 
 // Every sound the game can trigger. Names (see Audio.cpp) double as the
@@ -51,9 +53,23 @@ void setAmbience(Ambience a);
 // quarter of a second. Out-of-range and NaN values are clamped (NaN is silent).
 void setRotorLevel(float level);
 
+// Dialogue: one spoken line at a time, on its own channel (it is not one of the 48 effect voices and not
+// affected by the effects volume). `clip` is a file name under assets/audio/voice/ without the extension; the
+// file is decoded on the first use and kept. Starting a line cuts off the one before it. While a line plays the
+// ambience, rotor and music duck so it stays clear. Returns false when the clip is missing or unreadable (the
+// subtitle still shows) or there is no output device. Game thread only.
+bool playVoice(std::string_view clip, float gain = 1.0f);
+void stopVoice();                 // cuts the current line (it ends with a short fade)
+bool voiceActive();               // a line is playing (as of the last audio block)
+void setVoiceVolume(float v);     // 0..1
+float voiceVolume();
+
 void  setMasterVolume(float v);  // 0..1
 void  setMusicVolume(float v);   // 0..1, menu track only
-void  setSfxVolume(float v);     // 0..1, effects and ambience
+void  setSfxVolume(float v);     // 0..1, effects (one-shots)
+void  setAmbienceVolume(float v);  // 0..1, the looping beds: hum, wind, helicopter rotor
+void  setDuckStrength(float s);  // 0..1: how far music and ambience drop while dialogue plays (0 none, 1 silent)
+void  setSuspended(bool on);     // fade the whole mix out / in (the window lost / regained focus)
 float masterVolume();
 
 } // namespace carnage::audio

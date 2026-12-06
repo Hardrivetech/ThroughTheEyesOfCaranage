@@ -27,6 +27,7 @@ struct Block {
     float     base     = -0.2f; // underside/base height of the block
     bool      enabled  = true;  // false: ignored by every query (an opened door)
     int       door     = -1;    // >= 0: dynamic door id (invisible to the static upload)
+    bool      decor    = false; // collision for a placed model (a `prop` record): invisible, and no pillar is drawn on it
 
     float     surface(glm::vec2 p) const;
     bool      contains(glm::vec2 p) const;

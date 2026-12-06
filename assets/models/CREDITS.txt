@@ -1,0 +1,27 @@
+3D models in this folder are CC0 1.0 (public domain) from Poly Haven, https://polyhaven.com.
+Attribution is not required; it is given here anyway.
+
+barrel_a             https://polyhaven.com/a/Barrel_01   Jorge Camacho
+barrel_b             https://polyhaven.com/a/Barrel_02   Jorge Camacho
+barrel_c             https://polyhaven.com/a/barrel_03   Serhii Khromov
+jerrycan             https://polyhaven.com/a/metal_jerrycan   Sean Buckley
+jerrycan_green       https://polyhaven.com/a/metal_jerrycan_green   Ulan Cabanilla
+ammo_box             https://polyhaven.com/a/ammo_box   DanKit
+military_crate_old   https://polyhaven.com/a/old_military_crate   Jack Mava
+military_crate       https://polyhaven.com/a/wooden_military_crate   Prabhjinder Singh
+road_barrier         https://polyhaven.com/a/concrete_road_barrier   Amal Kumar
+road_barrier_b       https://polyhaven.com/a/concrete_road_barrier_02   Amal Kumar
+generator            https://polyhaven.com/a/portable_generator   James Ray Cock
+propane_tank         https://polyhaven.com/a/propane_tank   Slinc
+flood_lights         https://polyhaven.com/a/flood_lights   James Ray Cock
+tyre                 https://polyhaven.com/a/old_tyre   MP
+radio                https://polyhaven.com/a/vintage_radio_transceiver   Mateusz Sadek
+trash_can            https://polyhaven.com/a/metal_trash_can   GurJas Studios
+crate_plastic        https://polyhaven.com/a/plastic_crate_01   PierreB3D
+crate_wood           https://polyhaven.com/a/wooden_crate_01   James Ray Cock
+hydrant              https://polyhaven.com/a/fire_hydrant   Gonçalo Felício
+compressor           https://polyhaven.com/a/old_military_compressor   Brian Speight
+tool_cart            https://polyhaven.com/a/tool_cart   Savva Zakharov
+medical_box          https://polyhaven.com/a/medical_box   Ulan Cabanilla
+security_camera      https://polyhaven.com/a/security_camera_01   Alexander Otterbeck, Yann Kervran
+caged_light          https://polyhaven.com/a/caged_hanging_light   Ulan Cabanilla

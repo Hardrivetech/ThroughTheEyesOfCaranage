@@ -43,6 +43,7 @@ add_executable(Carnage
     src/core/Input.cpp
     src/core/Audio.cpp
     src/core/AmbientSynth.cpp
+    src/core/Voice.cpp
     src/game/Camera.cpp
     src/game/Trauma.cpp
     src/game/CameraFeel.cpp
@@ -67,10 +68,13 @@ add_executable(Carnage
     src/game/Extraction.cpp
     src/ui/Text.cpp
     src/ui/Menu.cpp
+    src/ui/Settings.cpp
+    src/ui/Options.cpp
     src/gfx/Assets.cpp
     src/gfx/Humanoid.cpp
     src/gfx/MaterialTextures.cpp
     src/gfx/Mesh.cpp
+    src/gfx/Gltf.cpp
     src/gfx/ProcTextures.cpp
     src/gfx/Shader.cpp)
 target_include_directories(Carnage PRIVATE src)
@@ -146,6 +150,11 @@ if(CARNAGE_BUILD_TESTS)
         tests/test_enemy.cpp
         tests/test_whiteout.cpp
         tests/test_extraction.cpp
+        tests/test_voice.cpp
+        tests/test_gltf.cpp
+        tests/test_props.cpp
+        tests/test_settings.cpp
+        tests/test_options_menu.cpp
         src/game/World.cpp
         src/game/Movement.cpp
         src/game/Camera.cpp
@@ -167,8 +176,12 @@ if(CARNAGE_BUILD_TESTS)
         src/game/Extraction.cpp
         src/core/Log.cpp
         src/core/AmbientSynth.cpp
+        src/core/Voice.cpp
         src/gfx/ProcTextures.cpp
+        src/gfx/Gltf.cpp
         src/ui/Menu.cpp
+        src/ui/Settings.cpp
+        src/ui/Options.cpp
         src/ui/Text.cpp)
     target_include_directories(CarnageTests PRIVATE src)
     target_compile_definitions(CarnageTests PRIVATE CARNAGE_ASSET_DIR="${CMAKE_SOURCE_DIR}/assets")

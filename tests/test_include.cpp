@@ -1043,6 +1043,11 @@ TEST_CASE("The other shipped levels keep the old fog and shadow values", "[islan
         Environment e = r.level.environment;
         e.snow = 0.0f;  // weather is the one thing the hub sets (see test_materials.cpp); fog and shadows are untouched
         e.ambience = Ambience::Indoor;   // and the hub is outdoors (see test_core.cpp)
+        if (std::string(id) == "kodiak_hub") {
+            // The HQ is an open outpost now: it sets its own fog and shadow reach (see the HQ tests), but keeps the old colour.
+            CHECK(e.fog == Environment{}.fog);
+            e.haze = Environment{}.haze; e.farPlane = Environment{}.farPlane; e.shadowRadius = Environment{}.shadowRadius;
+        }
         CHECK(e == Environment{});
     }
 }

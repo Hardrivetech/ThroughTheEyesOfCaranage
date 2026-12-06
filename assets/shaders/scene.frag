@@ -7,6 +7,7 @@ in vec3     vColor;
 in vec3     vNoise;
 flat in float vLocal;   // 1: vNoise is in the object's own frame (see scene.vert), 0: it is the world position
 flat in int vMat;
+in vec2 vUV;          // model texture coordinates (0 for the level and the boxes)
 
 out vec4 fragColor;
 
@@ -21,6 +22,17 @@ uniform vec3  uClearedMax[8];
 uniform float uHaze;       // distance haze density, 0 disables
 uniform float uTime;       // seconds; drives the animated portal and hazard light
 uniform float uSnow;       // weather: snow settling on upward-facing weathered surfaces, 0..1
+
+// Loaded 3D models (glTF): their own PBR texture set per draw. uModelTex 0 = not a model (the default).
+uniform int       uModelTex;
+uniform float     uModelSnow;      // how much of the weather settles on this model (0 under a roof, 1 in the open)
+uniform vec3      uModelEmissive;  // glTF emissive factor
+uniform float     uModelRough;     // glTF roughness / metallic factors (multiply the packed map)
+uniform float     uModelMetal;
+uniform sampler2D uModelAlbedo;    // sRGB colour
+uniform sampler2D uModelNormal;    // tangent-space normal, OpenGL convention (+Y up)
+uniform sampler2D uModelOrm;       // R occlusion, G roughness, B metallic
+uniform sampler2D uModelGlow;      // sRGB emissive colour
 
 // Texture-backed materials: one array layer per material (generated at startup, see gfx/ProcTextures).
 uniform sampler2DArray uAlbedoArr;   // sRGB colour
@@ -222,11 +234,11 @@ bool isWeathered(int mat) {
            mat == M_METAL_RUSTED || mat == M_ASPHALT_WET;
 }
 
-void applySnow(inout Surface s, vec3 p, vec3 n) {
+void applySnow(inout Surface s, vec3 p, vec3 n, float scale) {
     float up = smoothstep(0.7, 0.9, n.y);
     if (up <= 0.0) return;
     // Patchy, not a blanket: the noise threshold falls as the weather gets heavier.
-    float weather   = clamp(uSnow, 0.0, 1.0);
+    float weather   = clamp(uSnow * scale, 0.0, 1.0);
     float threshold = mix(1.2, 0.3, weather * sqrt(weather));
     float cover = up * smoothstep(threshold - 0.12, threshold + 0.12, fbm(p * 1.3));
     if (cover <= 0.0) return;
@@ -318,6 +330,33 @@ Surface surfaceFor(int mat, vec3 p, vec3 n, vec3 col) {
         s.metal  = 0.0;
         s.rough  = 0.45;
     }
+    return s;
+}
+
+// A loaded model: colour, normal and AO / roughness / metal come from its own maps through the model's UVs.
+// There are no tangents in the mesh, so the tangent frame is built from the screen-space derivatives of the
+// position and the UV (the normal map's own frame, whatever the mesh's winding or mirroring).
+Surface modelSurface(vec3 N) {
+    Surface s;
+    vec3 dp1 = dFdx(vWorld), dp2 = dFdy(vWorld);
+    vec2 du1 = dFdx(vUV),    du2 = dFdy(vUV);
+    vec3 dp2perp = cross(dp2, N), dp1perp = cross(N, dp1);
+    vec3 T = dp2perp * du1.x + dp1perp * du2.x;
+    vec3 B = dp2perp * du1.y + dp1perp * du2.y;
+    float inv = inversesqrt(max(max(dot(T, T), dot(B, B)), 1e-20));
+    mat3 TBN = mat3(T * inv, B * inv, N);
+
+    vec3 tn = texture(uModelNormal, vUV).xyz * 2.0 - 1.0;
+    tn.xy *= 1.0;   // full strength
+    s.n = normalize(TBN * normalize(tn));
+
+    vec4 base = texture(uModelAlbedo, vUV);
+    vec3 orm  = texture(uModelOrm, vUV).rgb;
+    s.albedo   = base.rgb * vColor;
+    s.ao       = orm.r;
+    s.rough    = clamp(orm.g * uModelRough, 0.0, 1.0);
+    s.metal    = clamp(orm.b * uModelMetal, 0.0, 1.0);
+    s.emissive = texture(uModelGlow, vUV).rgb * uModelEmissive;
     return s;
 }
 
@@ -421,6 +460,11 @@ void main() {
                 gateBase = vec3(2.6, 1.9, 0.35);   // a finished mission: gold instead of the usual cyan
         color = portalColor(vWorld, N, V, gateBase);
     } else {
+        if (uModelTex != 0) {
+            Surface s = modelSurface(N);
+            if (uSnow > 0.0 && uModelSnow > 0.0) applySnow(s, vWorld, N, uModelSnow);
+            color = shade(s, vWorld, V);
+        } else {
         // A moving object is shaded in its own frame so its textures do not slide as it moves or turns.
         // The rotation from that frame to the world is read off the screen-space derivatives of the
         // two positions (a flat face gives two vectors known in both frames, plus its normal).
@@ -444,8 +488,9 @@ void main() {
         }
         Surface s = surfaceFor(vMat, pS, nS, vColor);
         s.n = normalize(toWorld * s.n);
-        if (uSnow > 0.0 && isWeathered(vMat)) applySnow(s, pS, N);
+        if (uSnow > 0.0 && isWeathered(vMat)) applySnow(s, pS, N, 1.0);
         color = shade(s, vWorld, V);
+        }
     }
 
     if (uHaze > 0.0) {

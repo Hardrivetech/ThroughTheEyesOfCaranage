@@ -43,6 +43,10 @@ namespace carnage {
 //   target  pos=x,y,z [patrol=m]
 //   enemy   pos=x,y,z type=melee|ranged|heavy [sector=<id>]   (kind= is accepted in place of type=)
 //   pickup  kind=pipe|bat|barrel pos=x,y,z [yaw=rad]
+//   prop    model=<name> pos=x,y,z [yaw=<degrees>] [scale=<f>] [snow=0..1] [solid=w,d,h]
+//           (a realistic 3D model, assets/models/<name>/<name>.gltf, standing with its base centre at pos. `solid`
+//           adds a collision box w x d (world X and Z) and h tall, centred on pos; the player can stand on it.
+//           `snow` is how much of the level's snow settles on it: 1 in the open, 0 under a roof.)
 //   vehicle type=snowcat|syndicate_jeep pos=x,y,z [yaw=<degrees>]
 //           (a drivable vehicle parked on the ground at pos; yaw as for `spawn`)
 //   trigger when=enter min=x,y,z max=x,y,z | when=sector_cleared sector=<id>
@@ -94,6 +98,15 @@ struct EnemySpawn {
     int       sector = -1;
 };
 
+// A placed 3D model (see the `prop` record). Purely visual: its collision, if any, is a `decor` block in the world.
+struct PropSpawn {
+    std::string model;          // a name under assets/models/
+    glm::vec3   pos{0.0f};      // where its base centre stands
+    float       yaw   = 0.0f;   // radians, the engine convention (0 faces -Z)
+    float       scale = 1.0f;
+    float       snow  = 1.0f;   // 0..1: how much of the weather settles on it
+};
+
 struct PickupSpawn {
     PickupKind kind = PickupKind::Pipe;
     glm::vec3  pos{0.0f};
@@ -140,6 +153,7 @@ struct LevelData {
     std::vector<EnemySpawn>    enemies;
     std::vector<PickupSpawn>   pickups;
     std::vector<VehicleSpawn>  vehicles;
+    std::vector<PropSpawn>     props;
     std::vector<TriggerVolume> triggers;
     std::vector<std::string>   includedFiles;       // every file pulled in by `include`, normalised, in order
 

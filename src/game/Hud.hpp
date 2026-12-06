@@ -1,5 +1,6 @@
 #pragma once
 #include "core/DrawTypes.hpp"
+#include "core/HudSettings.hpp"
 #include "game/Effects.hpp"
 #include "game/HudState.hpp"
 #include "game/Weapon.hpp"
@@ -21,8 +22,14 @@ public:
 
     // `left` is the off-hand weapon (null when empty or holding an item). `onFoot` false (driving)
     // leaves out the crosshair, the muzzle tint and the ammo pips; hit markers and impact flashes stay.
+    // `opt` is the player's HUD settings: crosshair style, size, colour and opacity, hit markers on or off, and the
+    // HUD scale (the ammo pips and reload bar grow about their screen corner; the crosshair has its own size).
     void build(const Weapon& weapon, const Weapon* left, const Effects& fx,
-               const glm::mat4& viewProj, float aspect, std::vector<OverlayRect>& out, bool onFoot = true) const;
+               const glm::mat4& viewProj, float aspect, std::vector<OverlayRect>& out, bool onFoot = true,
+               const HudOptions& opt = {}) const;
+
+    // The accent colours every HUD element is drawn with (see paletteFor()). Default: the original red and amber.
+    static void setPalette(const HudPalette& p);
 
     // "PRESS [E] GRAB" style prompt, lower-centre.
     static void prompt(std::string_view key, std::string_view verb, float aspect,
@@ -30,8 +37,10 @@ public:
 
     // Health/armor bars (bottom centre), red damage vignette and the death
     // fade. `damage01` is the recent-hit intensity, `fade` the death fade.
+    // `scale` resizes the bars about the bottom edge of the screen (the HUD scale setting); the vignette and the
+    // fade always cover the screen.
     static void vitals(float health01, float armor01, float damage01, float fade,
-                       bool dead, float aspect, std::vector<OverlayRect>& out);
+                       bool dead, float aspect, std::vector<OverlayRect>& out, float scale = 1.0f);
 
     // Horizontal speed gauge above the health bars: fills towards sprint, with ticks at sprint,
     // wall-run and the speed-line threshold, and turns crimson in the overdrive tier.

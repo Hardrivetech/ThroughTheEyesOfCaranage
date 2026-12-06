@@ -3,6 +3,7 @@
 #include "core/Shadow.hpp"
 #include "game/World.hpp"
 #include "gfx/MaterialTextures.hpp"
+#include "gfx/Gltf.hpp"
 #include "gfx/Mesh.hpp"
 #include "gfx/Shader.hpp"
 
@@ -20,6 +21,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <map>
+#include <string>
 #include <vector>
 
 namespace carnage::renderer {
@@ -30,12 +33,9 @@ constexpr int         kWidth   = 1920;
 constexpr int         kHeight  = 1080;
 constexpr int         kGlMajor = 4;
 constexpr int         kGlMinor = 6;
-constexpr bool        kVsync   = false; // false = uncapped render loop
 constexpr const char* kTitle   = "Through the Eyes of Carnage";
 constexpr float       kBottom  = -0.2f; // visual underside of every block
 
-constexpr int   kMsaaSamples = 4;
-constexpr int   kShadowSize  = kShadowMapSize;   // the sun box's radius and depth come from the level's Environment
 constexpr int   kMaxLights    = 8;
 
 const glm::vec3 kSunDir   = glm::normalize(glm::vec3(0.50f, 0.55f, 0.40f));
@@ -44,8 +44,18 @@ constexpr float kExposure = 1.0f;
 
 GLFWwindow* g_window    = nullptr;
 bool        g_glfwReady = false;
-int         g_fbW = kWidth, g_fbH = kHeight;
+int         g_fbW = kWidth, g_fbH = kHeight;     // the window's framebuffer: the HUD, menus and the final image
 float       g_aspect = static_cast<float>(kWidth) / static_cast<float>(kHeight);
+
+// The display and quality settings: what was asked for first, what applyVideo() last accepted, and what the GPU
+// and monitor offer. g_renW x g_renH is the 3D scene's size (the window size times the render scale).
+VideoSettings g_initialVideo;
+VideoSettings g_video;
+Capabilities  g_caps;
+int           g_renW = kWidth, g_renH = kHeight;
+int           g_samples = 0;        // multisample count in use (after clamping)
+int           g_shadowSize = 0;     // shadow map side in texels, 0 = shadows off (a 1x1 map that is always lit)
+int           g_aniso = -1;         // anisotropy level in use (-1 = not applied yet)
 
 // ---- vertex formats -----------------------------------------------------------
 
@@ -158,13 +168,13 @@ void destroyTargets() {
     g_msaaFbo = g_msaaColor = g_msaaDepth = g_resolveFbo = g_resolveColor = 0;
 }
 
-bool createTargets(int w, int h) {
+bool createTargetsAt(int w, int h, int samples) {
     destroyTargets();
 
     glCreateRenderbuffers(1, &g_msaaColor);
-    glNamedRenderbufferStorageMultisample(g_msaaColor, kMsaaSamples, GL_RGBA16F, w, h);
+    glNamedRenderbufferStorageMultisample(g_msaaColor, samples, GL_RGBA16F, w, h);   // 0 samples = a plain renderbuffer
     glCreateRenderbuffers(1, &g_msaaDepth);
-    glNamedRenderbufferStorageMultisample(g_msaaDepth, kMsaaSamples, GL_DEPTH_COMPONENT32F, w, h);
+    glNamedRenderbufferStorageMultisample(g_msaaDepth, samples, GL_DEPTH_COMPONENT32F, w, h);
     glCreateFramebuffers(1, &g_msaaFbo);
     glNamedFramebufferRenderbuffer(g_msaaFbo, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, g_msaaColor);
     glNamedFramebufferRenderbuffer(g_msaaFbo, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, g_msaaDepth);
@@ -181,13 +191,48 @@ bool createTargets(int w, int h) {
     const bool ok =
         glCheckNamedFramebufferStatus(g_msaaFbo, GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE &&
         glCheckNamedFramebufferStatus(g_resolveFbo, GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
-    if (!ok) log::error("HDR framebuffer incomplete ({}x{})", w, h);
+    if (!ok) log::error("HDR framebuffer incomplete ({}x{}, {} samples)", w, h, samples);
     return ok;
 }
 
-bool createShadowMap() {
+// (Re)creates the scene targets at g_renW x g_renH with g_samples. If the driver refuses that many samples it
+// steps down (8, 4, 2, none) rather than leaving the game without a picture.
+bool createTargets() {
+    int s = g_samples;
+    for (;;) {
+        if (createTargetsAt(g_renW, g_renH, s)) { g_samples = s; return true; }
+        const int next = s >= 8 ? 4 : (s >= 4 ? 2 : (s >= 2 ? 0 : -1));
+        if (next < 0) return false;
+        log::warn("{}x multisampling failed at {}x{}; trying {}", s, g_renW, g_renH, next);
+        s = next;
+    }
+}
+
+// Brings the scene targets in line with the native size and the video settings: only rebuilt when the size or
+// the sample count really changed.
+bool syncTargets() {
+    const int  samples = clampMsaa(g_video.msaa, g_caps.maxSamples);
+    const Size rs      = renderSize(g_fbW, g_fbH, g_video.renderScale);
+    if (g_msaaFbo && rs.w == g_renW && rs.h == g_renH && samples == g_samples) return true;
+    g_renW    = rs.w;
+    g_renH    = rs.h;
+    g_samples = samples;
+    return createTargets();
+}
+
+void destroyShadowMap() {
+    if (g_shadowFbo) glDeleteFramebuffers(1, &g_shadowFbo);
+    if (g_shadowTex) glDeleteTextures(1, &g_shadowTex);
+    g_shadowFbo = g_shadowTex = 0;
+}
+
+// size 0 = shadows off: a 1x1 map holding the far depth, so every surface passes the shadow test and is lit.
+bool createShadowMap(int size) {
+    destroyShadowMap();
+    const int side = size > 0 ? size : 1;
+    g_shadowSize   = size;
     glCreateTextures(GL_TEXTURE_2D, 1, &g_shadowTex);
-    glTextureStorage2D(g_shadowTex, 1, GL_DEPTH_COMPONENT32F, kShadowSize, kShadowSize);
+    glTextureStorage2D(g_shadowTex, 1, GL_DEPTH_COMPONENT32F, side, side);
     glTextureParameteri(g_shadowTex, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTextureParameteri(g_shadowTex, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTextureParameteri(g_shadowTex, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
@@ -204,6 +249,10 @@ bool createShadowMap() {
     if (glCheckNamedFramebufferStatus(g_shadowFbo, GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
         log::error("Shadow framebuffer incomplete");
         return false;
+    }
+    if (size == 0) {
+        const float one = 1.0f;
+        glClearNamedFramebufferfv(g_shadowFbo, GL_DEPTH, 0, &one);
     }
     return true;
 }
@@ -332,6 +381,103 @@ struct Prop {
 std::vector<gfx::GpuMesh> g_meshes;
 std::vector<Prop>         g_props;
 
+// ---- loaded models (glTF) -----------------------------------------------------
+
+// Texture units for a model's maps (5 = shadow map, 6/7/8 = material arrays).
+constexpr int kUnitModelAlbedo = 9, kUnitModelNormal = 10, kUnitModelOrm = 11, kUnitModelGlow = 12;
+
+struct ModelPart {
+    gfx::GpuMesh mesh;
+    GLuint       albedo = 0, normal = 0, orm = 0, glow = 0;   // owned by g_modelTextures (or the fallbacks), not by the part
+    glm::vec3    color{1.0f};
+    float        rough = 1.0f, metal = 1.0f;
+    glm::vec3    emissive{0.0f};
+};
+struct Model {
+    std::vector<ModelPart> parts;
+    glm::vec3              size{0.0f};
+};
+struct ModelInstance {
+    int       model;
+    glm::mat4 xf;
+    float     snow;
+};
+
+std::vector<Model>                  g_models;
+std::map<std::string, int>          g_modelIndex;     // name -> index in g_models, or -1 if loading it failed (so it is tried once)
+std::map<std::string, GLuint>       g_modelTextures;  // "path#s" (sRGB) / "path#l" (linear) -> texture
+std::vector<ModelInstance>          g_modelInstances;
+GLuint g_texWhite = 0, g_texFlatNormal = 0, g_texOrmDefault = 0, g_texBlack = 0;   // stand-ins for a map the model does not have
+
+GLuint solidTexture(unsigned char r, unsigned char g, unsigned char b, bool srgb) {
+    GLuint tex = 0;
+    const unsigned char px[4] = {r, g, b, 255};
+    glCreateTextures(GL_TEXTURE_2D, 1, &tex);
+    glTextureStorage2D(tex, 1, srgb ? GL_SRGB8_ALPHA8 : GL_RGBA8, 1, 1);
+    glTextureSubImage2D(tex, 0, 0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    glTextureParameteri(tex, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTextureParameteri(tex, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    return tex;
+}
+
+void ensureModelFallbacks() {
+    if (g_texWhite) return;
+    g_texWhite      = solidTexture(255, 255, 255, true);
+    g_texFlatNormal = solidTexture(128, 128, 255, false);
+    g_texOrmDefault = solidTexture(255, 255, 0, false);   // occlusion 1, roughness 1, metal 0
+    g_texBlack      = solidTexture(0, 0, 0, true);
+}
+
+// A model's image, mip-mapped, repeating, anisotropic. 0 if the file cannot be read.
+GLuint modelTexture(const std::string& path, bool srgb) {
+    const std::string key = path + (srgb ? "#s" : "#l");
+    if (const auto it = g_modelTextures.find(key); it != g_modelTextures.end()) return it->second;
+    constexpr int kMaxSide = 8192;
+    int w = 0, h = 0, n = 0;
+    GLuint tex = 0;
+    if (stbi_info(path.c_str(), &w, &h, &n) && w > 0 && h > 0 && w <= kMaxSide && h <= kMaxSide) {
+        if (stbi_uc* px = stbi_load(path.c_str(), &w, &h, &n, 4)) {
+            int levels = 1;
+            for (int m = std::max(w, h); m > 1; m >>= 1) ++levels;
+            glCreateTextures(GL_TEXTURE_2D, 1, &tex);
+            glTextureStorage2D(tex, levels, srgb ? GL_SRGB8_ALPHA8 : GL_RGBA8, w, h);
+            glTextureSubImage2D(tex, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px);
+            glGenerateTextureMipmap(tex);
+            glTextureParameteri(tex, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+            glTextureParameteri(tex, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTextureParameteri(tex, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            glTextureParameteri(tex, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            glTextureParameterf(tex, GL_TEXTURE_MAX_ANISOTROPY, g_aniso >= 2 ? static_cast<float>(g_aniso) : 1.0f);
+            stbi_image_free(px);
+        }
+    }
+    g_modelTextures[key] = tex;
+    return tex;
+}
+
+// Models farther than this from the eye are not drawn (nor are they in the shadow pass beyond the sun box): a few
+// hundred thousand triangles apiece add up across a whole level, and the far ones are fog by then.
+constexpr float kModelDrawDistance = 260.0f;
+bool modelNear(const ModelInstance& mi, const glm::vec3& eye, float maxDistance) {
+    const glm::vec3 c(mi.xf[3]);
+    const glm::vec3 size = g_models[static_cast<std::size_t>(mi.model)].size;
+    const float reach = glm::length(size * glm::vec3(glm::length(glm::vec3(mi.xf[0])), glm::length(glm::vec3(mi.xf[1])),
+                                                       glm::length(glm::vec3(mi.xf[2])))) * 0.5f;
+    return glm::distance(c, eye) - reach <= maxDistance;
+}
+
+void destroyModels() {
+    g_modelInstances.clear();
+    g_models.clear();   // GpuMesh destructors release the GL buffers
+    g_modelIndex.clear();
+    for (auto& [key, tex] : g_modelTextures) if (tex) glDeleteTextures(1, &tex);
+    g_modelTextures.clear();
+    for (GLuint* t : {&g_texWhite, &g_texFlatNormal, &g_texOrmDefault, &g_texBlack}) {
+        if (*t) glDeleteTextures(1, t);
+        *t = 0;
+    }
+}
+
 // ---- overlay ------------------------------------------------------------------
 
 struct OverlayVertex {
@@ -368,6 +514,7 @@ void destroyScene() {
     destroyTargets();
     g_meshes.clear();  // GpuMesh destructors release GL objects
     g_props.clear();
+    destroyModels();
     if (g_dynEbo) glDeleteBuffers(1, &g_dynEbo);
     if (g_dynVbo) glDeleteBuffers(1, &g_dynVbo);
     if (g_dynVao) glDeleteVertexArrays(1, &g_dynVao);
@@ -398,13 +545,9 @@ void onFramebufferResize(GLFWwindow*, int w, int h) {
     if (w <= 0 || h <= 0) return;
     glViewport(0, 0, w, h);
     g_aspect = static_cast<float>(w) / static_cast<float>(h);
-    if ((w != g_fbW || h != g_fbH) && g_msaaFbo) {
-        g_fbW = w;
-        g_fbH = h;
-        createTargets(w, h);
-    }
     g_fbW = w;
     g_fbH = h;
+    if (g_msaaFbo) syncTargets();   // the scene's size follows the window (times the render scale)
 }
 
 // ---- frame helpers ------------------------------------------------------------
@@ -416,9 +559,9 @@ void drawLevel() {
     glBindVertexArray(0);
 }
 
-void shadowPass(const glm::mat4& lightVP, const BoxBatch& batch) {
+void shadowPass(const glm::mat4& lightVP, const BoxBatch& batch, const glm::vec3& eye, float shadowReach) {
     glBindFramebuffer(GL_FRAMEBUFFER, g_shadowFbo);
-    glViewport(0, 0, kShadowSize, kShadowSize);
+    glViewport(0, 0, g_shadowSize, g_shadowSize);
     glClear(GL_DEPTH_BUFFER_BIT);
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_POLYGON_OFFSET_FILL);
@@ -433,6 +576,11 @@ void shadowPass(const glm::mat4& lightVP, const BoxBatch& batch) {
     for (const Prop& p : g_props) {
         g_shadow.set("uModel", p.model);
         g_meshes[static_cast<std::size_t>(p.mesh)].draw();
+    }
+    for (const ModelInstance& mi : g_modelInstances) {
+        if (!modelNear(mi, eye, shadowReach)) continue;
+        g_shadow.set("uModel", mi.xf);
+        for (const ModelPart& part : g_models[static_cast<std::size_t>(mi.model)].parts) part.mesh.draw();
     }
     g_shadow.set("uModel", glm::mat4(1.0f));
 
@@ -482,6 +630,57 @@ void setLighting(const gfx::Shader& sh, const glm::vec3& eye, const SunShadow& s
 
 GLFWwindow* window() { return g_window; }
 
+void setInitialVideo(const VideoSettings& v) { g_initialVideo = clamped(v); }
+
+namespace {
+
+// Where the primary monitor is and what it offers.
+void queryMonitor() {
+    g_caps.modes.clear();
+    g_caps.monitorW = g_caps.monitorH = 0;
+    GLFWmonitor* mon = glfwGetPrimaryMonitor();
+    if (!mon) return;
+    if (const GLFWvidmode* cur = glfwGetVideoMode(mon)) { g_caps.monitorW = cur->width; g_caps.monitorH = cur->height; }
+    int count = 0;
+    if (const GLFWvidmode* modes = glfwGetVideoModes(mon, &count))
+        for (int i = 0; i < count; ++i) g_caps.modes.push_back({modes[i].width, modes[i].height, modes[i].refreshRate});
+}
+
+// Puts the existing window in the mode `v` asks for. Falls back to a plain window where there is no monitor.
+void applyWindowMode(const VideoSettings& v) {
+    GLFWmonitor* mon = glfwGetPrimaryMonitor();
+    const GLFWvidmode* cur = mon ? glfwGetVideoMode(mon) : nullptr;
+    int mx = 0, my = 0;
+    if (mon) glfwGetMonitorPos(mon, &mx, &my);
+
+    if (v.displayMode == DisplayMode::Fullscreen && mon && cur) {
+        const int hz = bestRefreshRate(g_caps.modes, v.width, v.height);
+        glfwSetWindowMonitor(g_window, mon, 0, 0, v.width, v.height, hz > 0 ? hz : GLFW_DONT_CARE);
+    } else if (v.displayMode == DisplayMode::Borderless && mon && cur) {
+        glfwSetWindowMonitor(g_window, nullptr, mx, my, cur->width, cur->height, GLFW_DONT_CARE);
+        glfwSetWindowAttrib(g_window, GLFW_DECORATED, GLFW_FALSE);
+        glfwSetWindowAttrib(g_window, GLFW_RESIZABLE, GLFW_FALSE);
+        glfwSetWindowPos(g_window, mx, my);
+        glfwSetWindowSize(g_window, cur->width, cur->height);
+    } else {
+        int wx = mx + 80, wy = my + 80;
+        if (mon) {
+            int ax = 0, ay = 0, aw = 0, ah = 0;
+            glfwGetMonitorWorkarea(mon, &ax, &ay, &aw, &ah);
+            wx = ax + std::max(0, (aw - v.width) / 2);
+            wy = ay + std::max(0, (ah - v.height) / 2);
+        }
+        glfwSetWindowMonitor(g_window, nullptr, wx, wy, v.width, v.height, GLFW_DONT_CARE);
+        glfwSetWindowAttrib(g_window, GLFW_DECORATED, GLFW_TRUE);
+        glfwSetWindowAttrib(g_window, GLFW_RESIZABLE, GLFW_FALSE);
+    }
+    int fw = 0, fh = 0;
+    glfwGetFramebufferSize(g_window, &fw, &fh);
+    onFramebufferResize(g_window, fw, fh);   // the callback may not have run yet; this is idempotent
+}
+
+} // namespace
+
 bool init() {
     glfwSetErrorCallback(onGlfwError);
     if (glfwInit() != GLFW_TRUE) {
@@ -489,6 +688,8 @@ bool init() {
         return false;
     }
     g_glfwReady = true;
+    queryMonitor();
+    g_video = g_initialVideo;
 
     glfwWindowHint(GLFW_CLIENT_API, GLFW_OPENGL_API);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, kGlMajor);
@@ -498,22 +699,41 @@ bool init() {
 #ifndef NDEBUG
     glfwWindowHint(GLFW_OPENGL_DEBUG_CONTEXT, GLFW_TRUE);
 #endif
-    glfwWindowHint(GLFW_DECORATED, GLFW_FALSE);
     glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);
     // The window itself is not multisampled: the scene renders into an MSAA
     // HDR target and the post pass writes the resolved result.
 
-    g_window = glfwCreateWindow(kWidth, kHeight, kTitle, nullptr, nullptr);
+    // The window the settings ask for: exclusive fullscreen, a borderless window over the whole monitor, or a
+    // decorated window of the chosen size.
+    GLFWmonitor* mon = glfwGetPrimaryMonitor();
+    int w = g_video.width, h = g_video.height, px = 0, py = 0;
+    bool placed = false;
+    GLFWmonitor* fullscreenOn = nullptr;
+    glfwWindowHint(GLFW_DECORATED, GLFW_TRUE);
+    if (mon && g_caps.monitorW > 0) {
+        int mx = 0, my = 0;
+        glfwGetMonitorPos(mon, &mx, &my);
+        if (g_video.displayMode == DisplayMode::Fullscreen) {
+            fullscreenOn = mon;
+            if (const int hz = bestRefreshRate(g_caps.modes, w, h); hz > 0) glfwWindowHint(GLFW_REFRESH_RATE, hz);
+        } else if (g_video.displayMode == DisplayMode::Borderless) {
+            glfwWindowHint(GLFW_DECORATED, GLFW_FALSE);
+            w = g_caps.monitorW; h = g_caps.monitorH; px = mx; py = my; placed = true;
+        } else {
+            int ax = 0, ay = 0, aw = 0, ah = 0;
+            glfwGetMonitorWorkarea(mon, &ax, &ay, &aw, &ah);
+            px = ax + std::max(0, (aw - w) / 2); py = ay + std::max(0, (ah - h) / 2); placed = true;
+        }
+    } else if (g_video.displayMode == DisplayMode::Borderless) {
+        glfwWindowHint(GLFW_DECORATED, GLFW_FALSE);   // no monitor to size to: an undecorated window of the chosen size
+    }
+
+    g_window = glfwCreateWindow(w, h, kTitle, fullscreenOn, nullptr);
     if (!g_window) {
         log::error("Failed to create window (OpenGL {}.{} core required)", kGlMajor, kGlMinor);
         return false;
     }
-
-    if (GLFWmonitor* mon = glfwGetPrimaryMonitor()) {
-        int mx = 0, my = 0, mw = 0, mh = 0;
-        glfwGetMonitorWorkarea(mon, &mx, &my, &mw, &mh);
-        glfwSetWindowPos(g_window, mx + (mw - kWidth) / 2, my + (mh - kHeight) / 2);
-    }
+    if (placed) glfwSetWindowPos(g_window, px, py);
 
     glfwMakeContextCurrent(g_window);
     if (!gladLoadGL(glfwGetProcAddress)) {
@@ -534,7 +754,18 @@ bool init() {
               reinterpret_cast<const char*>(glGetString(GL_VERSION)),
               reinterpret_cast<const char*>(glGetString(GL_RENDERER)));
 
-    glfwSwapInterval(kVsync ? 1 : 0);
+    GLint maxSamples = 0, maxTex = 0;
+    GLfloat maxAniso = 0.0f;
+    glGetIntegerv(GL_MAX_SAMPLES, &maxSamples);
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTex);
+    glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY, &maxAniso);
+    g_caps.maxSamples = maxSamples;
+    g_caps.maxTextureSize = maxTex;
+    g_caps.maxAnisotropy = maxAniso;
+    log::info("Limits: {}x MSAA, {} px textures, {}x anisotropy | monitor {}x{}, {} video modes", maxSamples, maxTex,
+              maxAniso, g_caps.monitorW, g_caps.monitorH, g_caps.modes.size());
+
+    glfwSwapInterval(g_video.vsync ? 1 : 0);
     glfwSetFramebufferSizeCallback(g_window, onFramebufferResize);
 
     int fbw = 0, fbh = 0;
@@ -544,9 +775,20 @@ bool init() {
     glViewport(0, 0, g_fbW, g_fbH);
     g_aspect = static_cast<float>(g_fbW) / static_cast<float>(g_fbH);
 
+    const Size rs = renderSize(g_fbW, g_fbH, g_video.renderScale);
+    g_renW    = rs.w;
+    g_renH    = rs.h;
+    g_samples = clampMsaa(g_video.msaa, g_caps.maxSamples);
+
     glGenVertexArrays(1, &g_emptyVao);
-    return loadShaders() && createTargets(g_fbW, g_fbH) && createShadowMap() &&
-           createDynamic() && createOverlay() && g_materialTextures.create();
+    const bool ok = loadShaders() && createTargets() &&
+                    createShadowMap(shadowMapSize(g_video.shadows, g_caps.maxTextureSize)) &&
+                    createDynamic() && createOverlay() && g_materialTextures.create();
+    if (ok) {
+        g_aniso = clampAnisotropy(g_video.anisotropy, g_caps.maxAnisotropy);
+        g_materialTextures.setAnisotropy(g_aniso >= 2 ? static_cast<float>(g_aniso) : 1.0f);
+    }
+    return ok;
 }
 
 void shutdown() {
@@ -564,8 +806,44 @@ void shutdown() {
 void  pollEvents()   { glfwPollEvents(); }
 bool  shouldClose()  { return glfwWindowShouldClose(g_window) == GLFW_TRUE; }
 void  requestClose() { glfwSetWindowShouldClose(g_window, GLFW_TRUE); }
-void  setVsync(bool on) { glfwSwapInterval(on ? 1 : 0); }
+bool  focused()      { return g_window && glfwGetWindowAttrib(g_window, GLFW_FOCUSED) == GLFW_TRUE; }
 float aspect()       { return g_aspect; }
+const Capabilities& capabilities() { return g_caps; }
+
+void applyVideo(const VideoSettings& request) {
+    const VideoSettings v = clamped(request);
+    const VideoSettings old = g_video;
+    g_video = v;
+    if (!g_window) return;
+
+    if (displayChanged(old, v)) applyWindowMode(v);
+    if (v.vsync != old.vsync || displayChanged(old, v)) glfwSwapInterval(v.vsync ? 1 : 0);
+
+    if (!syncTargets()) log::error("Could not build the render targets at {}x{}", g_renW, g_renH);
+
+    const int shadow = shadowMapSize(v.shadows, g_caps.maxTextureSize);
+    if (shadow != g_shadowSize && !createShadowMap(shadow)) log::error("Could not build a {} px shadow map", shadow);
+
+    const int aniso = clampAnisotropy(v.anisotropy, g_caps.maxAnisotropy);
+    if (aniso != g_aniso) {
+        g_aniso = aniso;
+        g_materialTextures.setAnisotropy(aniso >= 2 ? static_cast<float>(aniso) : 1.0f);
+        for (const auto& [key, tex] : g_modelTextures)
+            if (tex) glTextureParameterf(tex, GL_TEXTURE_MAX_ANISOTROPY, aniso >= 2 ? static_cast<float>(aniso) : 1.0f);
+    }
+}
+
+VideoInUse videoInUse() {
+    VideoInUse u;
+    u.msaa = g_samples;
+    u.shadowMapSize = g_shadowSize;
+    u.anisotropy = g_aniso < 0 ? 0 : g_aniso;
+    u.renderSize = {g_renW, g_renH};
+    u.windowSize = {g_fbW, g_fbH};
+    return u;
+}
+
+Environment effectiveEnvironment(const Environment& level) { return applyViewDistance(level, g_video.viewDistance); }
 
 void reloadShaders() {
     bool ok = true;
@@ -674,14 +952,76 @@ void addProp(int meshId, const glm::mat4& model, const glm::vec3& color, Materia
 
 void clearProps() { g_props.clear(); }
 
+int loadModel(const char* name) {
+    const std::string id = name ? name : "";
+    if (id.empty() || id.size() > 64 ||
+        !std::all_of(id.begin(), id.end(), [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'; })) {
+        log::error("loadModel: '{}' is not a model name (lower-case letters, digits and _)", id);
+        return -1;
+    }
+    if (const auto it = g_modelIndex.find(id); it != g_modelIndex.end()) return it->second;
+    g_modelIndex[id] = -1;   // a failure is remembered, so a level with 40 of a missing model logs once
+
+    const std::string dir = std::string(CARNAGE_ASSET_DIR) + "/models/" + id;
+    auto data = gfx::loadGltf(dir + "/" + id + ".gltf");
+    if (!data) {
+        log::error("loadModel('{}'): {}", id, data.error());
+        return -1;
+    }
+    ensureModelFallbacks();
+    Model model;
+    model.size = data->boundsMax - data->boundsMin;
+    for (const gfx::GltfPart& gp : data->parts) {
+        ModelPart part;
+        if (!part.mesh.upload(gp.mesh)) continue;
+        const auto tex = [&](const std::string& uri, bool srgb, GLuint fallback) {
+            if (uri.empty()) return fallback;
+            const GLuint t = modelTexture(dir + "/" + uri, srgb);
+            if (!t) log::warn("model '{}': cannot read texture {}", id, uri);
+            return t ? t : fallback;
+        };
+        part.albedo   = tex(gp.baseColor, true, g_texWhite);
+        part.normal   = tex(gp.normal, false, g_texFlatNormal);
+        part.orm      = tex(gp.orm, false, g_texOrmDefault);
+        part.glow     = tex(gp.emissive, true, g_texWhite);
+        part.color    = glm::vec3(gp.baseFactor);
+        part.rough    = gp.roughnessFactor;
+        part.metal    = gp.metallicFactor;
+        part.emissive = gp.emissive.empty() ? glm::vec3(0.0f) : gp.emissiveFactor;
+        model.parts.push_back(std::move(part));
+    }
+    if (model.parts.empty()) {
+        log::error("loadModel('{}'): nothing to draw", id);
+        return -1;
+    }
+    log::info("Model {} ({} parts, {} tris, {:.2f} x {:.2f} x {:.2f} m{})", id, model.parts.size(), data->triangles(),
+              model.size.x, model.size.y, model.size.z, data->skippedBlend ? ", glass left out" : "");
+    g_models.push_back(std::move(model));
+    g_modelIndex[id] = static_cast<int>(g_models.size()) - 1;
+    return g_modelIndex[id];
+}
+
+glm::vec3 modelSize(int modelId) {
+    if (modelId < 0 || static_cast<std::size_t>(modelId) >= g_models.size()) return glm::vec3(0.0f);
+    return g_models[static_cast<std::size_t>(modelId)].size;
+}
+
+void addModel(int modelId, const glm::mat4& xf, float snow) {
+    if (modelId < 0 || static_cast<std::size_t>(modelId) >= g_models.size()) return;
+    g_modelInstances.push_back({modelId, xf, std::clamp(std::isfinite(snow) ? snow : 1.0f, 0.0f, 1.0f)});
+}
+
+void clearModels() { g_modelInstances.clear(); }
+
 void renderScene(const SceneParams& p, std::span<const DrawBox> boxes,
                  std::span<const DrawBox> viewmodel) {
     const glm::mat4 invView = glm::inverse(p.view);
     const glm::vec3 eye     = glm::vec3(invView[3]);
     const glm::vec3 forward = -glm::vec3(invView[2]);
     const glm::mat4 viewProj = p.projection * p.view;
-    const Environment env    = sanitized(p.env);
-    const SunShadow   sun    = computeSunShadow(eye, forward, kSunDir, env.shadowRadius, kShadowSize);
+    const Environment env    = effectiveEnvironment(p.env);   // sanitised, and shortened by the view-distance setting
+    // With shadows off the map is a 1x1 "always lit" texture; the bias and texel size still use a normal size.
+    const SunShadow   sun    = computeSunShadow(eye, forward, kSunDir, env.shadowRadius, g_shadowSize > 0 ? g_shadowSize : kShadowMapSize);
     const glm::mat4   lightVP = sun.viewProj;
 
     glEnable(GL_DEPTH_TEST);
@@ -694,7 +1034,7 @@ void renderScene(const SceneParams& p, std::span<const DrawBox> boxes,
     glDepthFunc(GL_LESS);
     glClearDepth(1.0);
     const BoxBatch batch = uploadBoxes(boxes);
-    shadowPass(lightVP, batch);
+    if (g_shadowSize > 0) shadowPass(lightVP, batch, eye, env.shadowRadius * 1.6f + 10.0f);
 
     // 2. HDR scene, with a reversed depth buffer: the camera projection (Camera::projection,
     //    perspectiveReverseZ) stores 1 at the near plane and 0 at the far plane, so the buffer is
@@ -704,7 +1044,7 @@ void renderScene(const SceneParams& p, std::span<const DrawBox> boxes,
     glDepthFunc(GL_GREATER);
     glClearDepth(0.0);
     glBindFramebuffer(GL_FRAMEBUFFER, g_msaaFbo);
-    glViewport(0, 0, g_fbW, g_fbH);
+    glViewport(0, 0, g_renW, g_renH);   // the scene is drawn at the render scale; the post pass brings it to the window
     glClear(GL_DEPTH_BUFFER_BIT);
     glBindTextureUnit(5, g_shadowTex);
 
@@ -735,6 +1075,7 @@ void renderScene(const SceneParams& p, std::span<const DrawBox> boxes,
         g_meshShader.use();
         setLighting(g_meshShader, eye, sun, env, p.lights, p.time, p.clearedGates);
         g_meshShader.set("uViewProj", viewProj);
+        g_meshShader.set("uModelTex", 0);   // plain props use the material shader (the same program draws models below)
         for (const Prop& pr : g_props) {
             g_meshShader.set("uModel", pr.model);
             g_meshShader.set("uNormalMat", glm::mat3(glm::transpose(glm::inverse(pr.model))));
@@ -742,6 +1083,38 @@ void renderScene(const SceneParams& p, std::span<const DrawBox> boxes,
             g_meshShader.set("uMaterial", static_cast<int>(pr.material));
             g_meshes[static_cast<std::size_t>(pr.mesh)].draw();
         }
+    }
+
+    // Loaded models: the same program with the model branch on, each part with its own maps.
+    if (!g_modelInstances.empty()) {
+        g_meshShader.use();
+        setLighting(g_meshShader, eye, sun, env, p.lights, p.time, p.clearedGates);
+        g_meshShader.set("uViewProj", viewProj);
+        g_meshShader.set("uModelTex", 1);
+        g_meshShader.set("uModelAlbedo", kUnitModelAlbedo);
+        g_meshShader.set("uModelNormal", kUnitModelNormal);
+        g_meshShader.set("uModelOrm", kUnitModelOrm);
+        g_meshShader.set("uModelGlow", kUnitModelGlow);
+        g_meshShader.set("uMaterial", static_cast<int>(Material::MetalRusted));
+        const float drawDistance = std::min(kModelDrawDistance, env.farPlane);
+        for (const ModelInstance& mi : g_modelInstances) {
+            if (!modelNear(mi, eye, drawDistance)) continue;
+            g_meshShader.set("uModel", mi.xf);
+            g_meshShader.set("uNormalMat", glm::mat3(glm::transpose(glm::inverse(mi.xf))));
+            g_meshShader.set("uModelSnow", mi.snow);
+            for (const ModelPart& part : g_models[static_cast<std::size_t>(mi.model)].parts) {
+                g_meshShader.set("uColor", part.color);
+                g_meshShader.set("uModelRough", part.rough);
+                g_meshShader.set("uModelMetal", part.metal);
+                g_meshShader.set("uModelEmissive", part.emissive);
+                glBindTextureUnit(kUnitModelAlbedo, part.albedo);
+                glBindTextureUnit(kUnitModelNormal, part.normal);
+                glBindTextureUnit(kUnitModelOrm, part.orm);
+                glBindTextureUnit(kUnitModelGlow, part.glow);
+                part.mesh.draw();
+            }
+        }
+        g_meshShader.set("uModelTex", 0);
     }
 
     // 3. Viewmodel: own projection, depth cleared so it never clips into
@@ -758,7 +1131,7 @@ void renderScene(const SceneParams& p, std::span<const DrawBox> boxes,
     }
 
     // 4. Resolve MSAA, then tonemap into the window's framebuffer.
-    glBlitNamedFramebuffer(g_msaaFbo, g_resolveFbo, 0, 0, g_fbW, g_fbH, 0, 0, g_fbW, g_fbH,
+    glBlitNamedFramebuffer(g_msaaFbo, g_resolveFbo, 0, 0, g_renW, g_renH, 0, 0, g_renW, g_renH,
                            GL_COLOR_BUFFER_BIT, GL_NEAREST);
 
     // Back to the ordinary depth convention for everything that follows (post, overlay, menus).
@@ -772,10 +1145,13 @@ void renderScene(const SceneParams& p, std::span<const DrawBox> boxes,
     g_post.use();
     g_post.set("uHdr", 0);
     g_post.set("uTime", p.time);
-    g_post.set("uAberration", 0.002f + 0.03f * p.shake);
-    g_post.set("uExposure", kExposure);
-    g_post.set("uFlash", p.flash);
-    g_post.set("uSpeedLines", std::clamp(p.fx.speedLines, 0.0f, 1.0f));
+    g_post.set("uAberration", (0.002f + 0.03f * p.shake) * g_video.aberration);
+    g_post.set("uExposure", kExposure * g_video.brightness);
+    g_post.set("uFlash", std::min(p.flash, p.flashCap));
+    g_post.set("uSpeedLines", g_video.speedLines ? std::clamp(p.fx.speedLines, 0.0f, 1.0f) : 0.0f);
+    g_post.set("uStrobe", p.speedLinesRoll ? 1.0f : 0.0f);
+    g_post.set("uGrain", g_video.grain);
+    g_post.set("uVignette", g_video.vignette);
     g_post.set("uCrimson", std::clamp(p.fx.crimson, 0.0f, 1.0f));
     glBindTextureUnit(0, g_resolveColor);
     glBindVertexArray(g_emptyVao);

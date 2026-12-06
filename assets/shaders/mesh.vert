@@ -16,6 +16,7 @@ out vec3     vColor;
 out vec3     vNoise;
 flat out float vLocal;
 flat out int vMat;
+out vec2 vUV;
 
 void main() {
     vec4 w  = uModel * vec4(aPos, 1.0);
@@ -25,5 +26,6 @@ void main() {
     vNoise  = w.xyz;
     vLocal  = 0.0;
     vMat    = uMaterial;
+    vUV     = aUV;
     gl_Position = uViewProj * w;
 }

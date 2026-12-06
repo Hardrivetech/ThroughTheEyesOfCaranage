@@ -1,0 +1,38 @@
+# Spoken dialogue. One clip per line:
+#
+#   clip | speaker | subtitle (exact text the game shows) | spoken text | max seconds (optional)
+#
+# The game plays assets/audio/voice/<clip>.wav whenever it shows a subtitle or prompt whose text equals the
+# subtitle field exactly (see src/core/Voice.hpp). The spoken text is what the voice actually reads: natural
+# punctuation and sentence case, because the subtitles are all capitals and a speech model reads those badly.
+# The clips are synthesised by scripts/gen_voices.py (an offline neural model) and committed, so neither the
+# game nor a player needs the model. "max seconds" is the time the line has on screen: the generator speeds a
+# clip up (never past 1.18x) until it fits, and fails if it still does not.
+#
+# Speakers are defined in scripts/gen_voices.py.
+
+# ---- The helicopter pickup (src/game/Extraction.cpp) -----------------------------------------------
+vance_pickup_0 | vance | VANCE: HQ TO CARNAGE. I SEE YOU. HOLD POSITION, I AM COMING IN. | H.Q. to Carnage. I see you. Hold position, I'm coming in. | 3.9
+vance_pickup_1 | vance | VANCE: GOOD WORK, CARNAGE. GET IN. | Good work, Carnage. Get in. | 2.2
+vance_pickup_2 | vance | VANCE: THE BRIEFING TABLE IS WAITING. BUCKLE UP, WE ARE GOING HOME. | The briefing table is waiting. Buckle up, we're going home. | 3.5
+
+# ---- The Level 01 rescue ---------------------------------------------------------------------------
+vance_rescue_0 | vance | VANCE: CARNAGE! STAY WITH ME. THIS PLACE IS LOCKING DOWN. | Carnage! Stay with me. This place is locking down. | 3.5
+vance_rescue_1 | vance | VANCE: ON YOUR FEET. I AM GETTING YOU OUT. MOVE! | On your feet. I'm getting you out. Move! | 2.3
+vance_rescue_2 | vance | VANCE: KEEP RUNNING. THE BIRD IS WAITING. | Keep running. The bird's waiting. | 1.9
+vance_rescue_3 | vance | VANCE: IN! GO, GO, GO! | In! Go, go, go! | 1.9
+vance_rescue_4 | vance | VANCE: HQ, I HAVE HIM. WE ARE LEAVING. | H.Q., I have him. We're leaving. | 2.0
+
+# ---- Kodiak HQ (kodiak_hub.lvl) --------------------------------------------------------------------
+vance_hq_welcome | vance | VANCE: WELCOME TO KODIAK HQ. THE BRIEFING HALL IS NORTH. HEAD IN WHEN YOU ARE READY | Welcome to Kodiak headquarters. The briefing hall is to the north. Head in when you're ready. | 8
+vance_hq_doors | vance | VANCE: PICK A MISSION DOOR ON THE BACK WALL. EACH GLOWING FRAME IS A WAY OUT | Pick a mission door on the back wall. Each glowing frame is a way out. | 9
+
+# ---- Operation Blackout (kodiak_island.lvl) --------------------------------------------------------
+vance_blackout_start | vance | OPERATION BLACKOUT: SILENCE THE RADAR STATION, THEN TAKE THE RELAY TOWER. ROAD NORTH | Operation Blackout. Silence the radar station, then take the relay tower. The road is north. | 10
+vance_blackout_radar | vance | THE RADAR STATION IS WEST ALONG THIS ROAD. IT CONTROLS THE LOCKDOWN ON THE RELAY TOWER | The radar station is west along this road. It controls the lockdown on the relay tower. | 9
+
+# ---- Operation Whiteout (kodiak_whiteout.lvl) ------------------------------------------------------
+vance_whiteout_start | vance | OPERATION WHITEOUT: BREAK THE ROADBLOCK, THEN TAKE THE STRONGHOLD AT THE END OF THE PASS | Operation Whiteout. Break the roadblock, then take the stronghold at the end of the pass. | 10
+vance_whiteout_heavy | vance | A HEAVY TROOPER HOLDS THE ROADBLOCK: SLOW AND TOUGH. MELEE STAGGERS IT, THEN SEIZE IT | A heavy trooper holds the roadblock. Slow, and tough. Hit it hard in melee to stagger it, then seize it. | 9
+vance_whiteout_armoury | vance | THE ARMOURY HUT WEST OF THE ROAD OPENS WHEN THE ROADBLOCK FALLS | The armoury hut, west of the road, opens when the roadblock falls. | 8
+vance_whiteout_stronghold | vance | THE STRONGHOLD: TWO HEAVIES AND A GARRISON. CLEAR IT TO END THE MISSION | The stronghold. Two heavies and a garrison. Clear it to end the mission. | 10

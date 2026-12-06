@@ -16,8 +16,20 @@ bool pressed(int glfwKey);  // went down since the last endTick()
 bool mouseDown(int glfwButton);     // currently held
 bool mousePressed(int glfwButton);  // went down since the last endTick()
 
-// First key pressed since the last endTick(), or -1. Used by rebind capture.
+// First key pressed since the last endTick(), or -1.
 int lastKeyPressed();
+
+// Bindings (see core/InputMap.hpp): a code is a GLFW key, key::MouseBase + a mouse button, or key::WheelUp / WheelDown.
+// A wheel code is never "down", only "pressed" on a tick in which the wheel moved that way (one press per notch).
+bool codeDown(int code);
+bool codePressed(int code);   // went down (or the wheel turned) since the last endTick()
+// First key, mouse button or wheel notch since the last endTick(), as a code, or -1. Used by rebind capture.
+int  lastBindPressed();
+// Wheel movement since the last endTick(), in notches (positive = up, fractional on touchpads).
+float scrollThisTick();
+
+// Mouse look without OS acceleration (GLFW raw motion) while the cursor is captured; ignored where unsupported.
+void setRawMouse(bool on);
 
 // Text entry (dev console). Characters are only collected while text mode is
 // on, so gameplay typing never leaks into a buffer. drainTyped() returns and

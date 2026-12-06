@@ -5,6 +5,7 @@
 #include "game/LevelGraph.hpp"
 #include "game/Movement.hpp"
 #include "test_helpers.hpp"
+#include "game/Vehicle.hpp"
 #include "test_mission_helpers.hpp"
 
 #include <algorithm>
@@ -476,8 +477,8 @@ TEST_CASE("The hub has the zones, doors, gates and checkpoints it promises", "[h
         opens       += t.action == TriggerAction::OpenDoor;
     }
     CHECK(portals == 4);       // Level 01, the practice range, the open island, Operation Whiteout
-    CHECK(checkpoints == 4);   // landing pad, plaza, command post, east yard
-    CHECK(prompts == 7);
+    CHECK(checkpoints == 6);   // helipad, courtyard, briefing hall, training yard, motor pool, test track
+    CHECK(prompts == 15);      // the helipad, courtyard, hall (4), the yard gate, the motor pool and the track (7)
     CHECK(opens == 4);         // each door opens from both sides
 
     // Every door has an `enter` trigger that opens it.
@@ -914,4 +915,220 @@ TEST_CASE("Vance briefs you: her prompts greet you at the helipad and in the hal
     CHECK(atPad == 1);
     CHECK(inHall == 1);
     CHECK(missions == std::set<std::string>{"ESCAPE", "BLACKOUT", "WHITEOUT"});   // each door says which mission it is
+}
+
+// ---------------------------------------------------------------------------
+// The outpost and the vehicle test track
+// ---------------------------------------------------------------------------
+
+namespace {
+
+// Drives a vehicle through waypoints on the XZ plane with the throttle held (like a player steering with W and A / D).
+// Returns how many waypoints it reached within `reach` metres in `maxTicks` fixed steps.
+struct DriveResult { int reached = 0; int ticks = 0; bool airborne = false; float topSpeed = 0.0f; float worstCrash = 0.0f; float highest = 0.0f; };
+DriveResult driveRoute(const World& w, Vehicle& v, const std::vector<glm::vec2>& route, float reach, int maxTicks, float throttle = 1.0f) {
+    constexpr float kPi = 3.14159265358979f;
+    DriveResult r;
+    for (int t = 0; t < maxTicks && r.reached < static_cast<int>(route.size()); ++t) {
+        const glm::vec2 target = route[static_cast<std::size_t>(r.reached)];
+        const glm::vec2 d = target - glm::vec2(v.position().x, v.position().z);
+        const float want = std::atan2(-d.x, -d.y);
+        const float err = std::remainder(want - v.yaw(), 2.0f * kPi);
+        VehicleInput in;
+        in.throttle = throttle;
+        in.steer = std::clamp(-err * 2.5f, -1.0f, 1.0f);
+        in.handbrake = false;
+        // Ease off for a sharp turn so the heavy jeep can make it.
+        if (std::abs(err) > 0.9f) in.throttle = 0.3f;
+        v.update(kDt, in, w);
+        ++r.ticks;
+        r.airborne = r.airborne || !v.grounded();
+        r.topSpeed = std::max(r.topSpeed, v.speed());
+        r.worstCrash = std::max(r.worstCrash, v.events().crashImpact);
+        r.highest = std::max(r.highest, v.position().y);
+        if (glm::length(d) < reach) ++r.reached;
+    }
+    return r;
+}
+
+// The centre line of the loop, counter-clockwise from the start line, with the corners cut a little so a heavy truck makes them.
+const std::vector<glm::vec2>& trackRoute() {
+    static const std::vector<glm::vec2> r{
+        {130, 40}, {200, 40}, {222, 36}, {230, 20}, {230, -20}, {230, -60}, {230, -100}, {226, -122}, {205, -127},
+        {150, -127}, {100, -127}, {82, -122}, {80, -100}, {80, -80}, {80, -50}, {80, -10}, {80, 20}, {86, 38}, {120, 40}};
+    return r;
+}
+
+} // namespace
+
+TEST_CASE("The HQ is an open outpost: a wide snowfield ringed by rock, with fog hiding the far edge", "[hub][hq][outpost]") {
+    const LevelLoad r = loadLevelFile(levelPath(kAssets, "kodiak_hub"));
+    REQUIRE(r.clean());
+    const LevelData& L = r.level;
+    CHECK(L.environment.farPlaneIsHidden());                   // the edge of the world fades out, it does not pop
+    CHECK(L.environment.visibility() >= 300.0f);                // an open view, not a corridor
+    CHECK(L.environment.ambience == Ambience::Outdoor);
+
+    // The old walled compound is open now: there is ground well beyond where its walls stood (x +-31, z -61..51).
+    for (const glm::vec2 p : {glm::vec2(-120.0f, 0.0f), glm::vec2(120.0f, 100.0f), glm::vec2(0.0f, -150.0f), glm::vec2(0.0f, 120.0f), glm::vec2(260.0f, 0.0f)}) {
+        INFO("point " << p.x << ", " << p.y);
+        const auto g = L.world.ground(p, 50.0f);
+        REQUIRE(g.has_value());
+    }
+    // ...ringed by rock far taller than anything walkable, so nothing can leave.
+    int cliffs = 0;
+    for (const Block& b : L.world.blocks())
+        if (b.topHeight() >= 35.0f && b.material == Material::ConcreteWorn && (b.max.x - b.min.x > 25.0f || b.max.y - b.min.y > 25.0f)) ++cliffs;
+    CHECK(cliffs == 4);
+    // Only the yard keeps a wall on the old east side; the rest of the old border is gone.
+    for (const Block& b : L.world.blocks())
+        if (std::abs(b.min.x - 30.0f) < 0.01f && std::abs(b.max.x - 31.0f) < 0.01f) {
+            CHECK(b.min.y == Approx(-31.0f));
+            CHECK(b.max.y == Approx(1.0f));
+        }
+    // The outpost: tanks, barracks, a tower, a mast, containers and a dish are all there to see.
+    int tanks = 0, tall = 0, containers = 0;
+    for (const Block& b : L.world.blocks()) {
+        tanks += b.material == Material::MetalRusted && b.min.x < -60.0f && b.min.y > 20.0f && b.min.y < 30.0f && b.topHeight() > 6.0f;
+        tall += std::abs(b.topHeight() - 38.0f) < 0.01f && std::abs(b.max.x - b.min.x) < 3.0f;
+        containers += b.material == Material::MetalRusted && b.min.x < -100.0f && b.min.y > -100.0f && b.min.y < -60.0f;
+    }
+    CHECK(tanks == 3);
+    CHECK(tall == 1);                                          // the radio mast
+    CHECK(containers >= 10);
+}
+
+TEST_CASE("The motor pool has vehicles under a canopy on a tile floor, and an exit to the track", "[hub][hq][vehicles]") {
+    LevelLoad r = loadLevelFile(levelPath(kAssets, "kodiak_hub"));
+    REQUIRE(r.clean());
+    LevelData& L = r.level;
+    REQUIRE(L.vehicles.size() >= 2);
+    int snowcats = 0, jeeps = 0;
+    for (const VehicleSpawn& v : L.vehicles) {
+        snowcats += v.type == VehicleType::Snowcat;
+        jeeps += v.type == VehicleType::SyndicateJeep;
+        INFO("vehicle at " << v.pos.x << ", " << v.pos.y << ", " << v.pos.z);
+        const auto g = L.world.ground({v.pos.x, v.pos.z}, v.pos.y + 0.5f);
+        REQUIRE(g.has_value());
+        CHECK(std::abs(g->height - v.pos.y) < 0.05f);            // parked on the floor
+        CHECK(v.pos.x > 40.0f);                                  // in the motor pool, east of the courtyard
+        CHECK(v.pos.x < 70.0f);
+        CHECK(surfaceAt(L.world, v.pos.x, v.pos.z, 0.0f) == Material::Tile);
+        CHECK(roofed(L.world, v.pos.x, v.pos.z, 0.0f));          // under the canopy: the floor must not collect snow
+    }
+    CHECK(snowcats >= 1);
+    CHECK(jeeps >= 1);
+    // The player can walk from the helipad to every vehicle (the hall door stays shut: the pool is outdoors)...
+    L.world.resetDoors();
+    const glm::vec3 pad = L.spawnPoint("helipad").pos;
+    for (const VehicleSpawn& v : L.vehicles) {
+        INFO("vehicle at " << v.pos.x << ", " << v.pos.z);
+        CHECK(canWalk(L.world, pad, v.pos + glm::vec3(0.0f, 0.0f, 3.5f), {40.0f, 20.0f}, 130.0f));
+    }
+    // ...and a driven vehicle comes out of its bay onto the apron and the connector road with room to turn.
+    for (const VehicleSpawn& v : L.vehicles) {
+        Vehicle car{v.type, v.pos, v.yaw};
+        for (int i = 0; i < 30; ++i) car.update(kDt, VehicleInput{}, L.world);
+        VehicleInput gas;
+        gas.throttle = 1.0f;
+        for (int i = 0; i < 240; ++i) car.update(kDt, gas, L.world);
+        INFO(vehicleTypeName(v.type) << " ended at " << car.position().x << ", " << car.position().z);
+        CHECK(car.position().z > 32.0f);                          // out of the bay (it faces south)
+        CHECK(car.speed() > 2.0f);                                // still moving, not stuck on the canopy posts
+    }
+}
+
+TEST_CASE("The test track is a closed loop of roads 14 m wide, 2 cm above the ground, with no flush surfaces", "[hub][hq][track]") {
+    const LevelLoad r = loadLevelFile(levelPath(kAssets, "kodiak_hub"));
+    REQUIRE(r.clean());
+    const LevelData& L = r.level;
+    int roads = 0, ice = 0, bumps = 0, bank = 0, barriers = 0, kicker = 0;
+    float widest = 0.0f;
+    for (const Block& b : L.world.blocks()) {
+        if (b.min.x < 70.0f || !b.visible) continue;                // only the track, east of the base
+        if (b.material == Material::AsphaltWet && std::abs(b.h0 - 0.02f) < 1e-4f && std::abs(b.h1 - 0.02f) < 1e-4f) ++roads;
+        ice += b.material == Material::WaterIce;
+        bumps += b.material == Material::ConcreteWorn && std::abs(b.topHeight() - 0.14f) < 1e-3f;
+        barriers += b.material == Material::HazardTrim && std::abs(b.topHeight() - 1.0f) < 1e-3f;
+        if (b.material == Material::AsphaltWet && std::abs(b.h0 - b.h1) > 0.2f) {
+            if (b.axis == 0) ++bank;                      // slopes across the road: a banked turn
+            else if (std::abs(b.h0 - b.h1) > 1.0f) ++kicker;   // slopes along the road: the jump
+        }
+        if (b.material == Material::AsphaltWet) widest = std::max(widest, std::min(b.max.x - b.min.x, b.max.y - b.min.y));
+    }
+    CHECK(roads == 8);                                          // start straight, the far side in four pieces, the top, the near side in two
+    CHECK(ice == 1);
+    CHECK(bumps >= 8);                                          // a washboard
+    CHECK(bank == 8);                                           // the bank grows and shrinks in steps a vehicle can take
+    CHECK(kicker == 1);
+    CHECK(barriers >= 6);                                       // a slalom
+    CHECK(widest == Approx(14.0f));
+
+    // Every road piece touches the next: the loop has no gap a vehicle could not cross (checked by the tests that drive it).
+    // The ice is as slippery as the island's: the surface a vehicle sees is water_ice.
+    for (const Block& b : L.world.blocks())
+        if (b.material == Material::WaterIce && b.min.x > 70.0f) {
+            const auto g = L.world.ground({(b.min.x + b.max.x) * 0.5f, (b.min.y + b.max.y) * 0.5f}, 5.0f);
+            REQUIRE(g.has_value());
+            CHECK(g->material == Material::WaterIce);
+        }
+    // Each feature has a prompt on the way to it.
+    std::string all;
+    for (const TriggerVolume& t : L.triggers) if (t.action == TriggerAction::Prompt) all += t.text + "|";
+    for (const char* word : {"MOTOR POOL", "TEST TRACK", "ICE PATCH", "WASHBOARD", "BANKED", "SLALOM", "KICKER", "SUMMIT"}) {
+        INFO(word);
+        CHECK(all.find(word) != std::string::npos);
+    }
+}
+
+TEST_CASE("Both vehicles can drive the whole loop without getting stuck, and the kicker gets them airborne", "[hub][hq][track][drive]") {
+    LevelLoad r = loadLevelFile(levelPath(kAssets, "kodiak_hub"));
+    REQUIRE(r.clean());
+    const World& w = r.level.world;
+    for (const VehicleType type : {VehicleType::Snowcat, VehicleType::SyndicateJeep}) {
+        INFO(vehicleTypeName(type));
+        Vehicle car{type, {95.0f, 0.02f, 40.0f}, glm::radians(270.0f)};   // on the start straight, facing east
+        for (int i = 0; i < 30; ++i) car.update(kDt, VehicleInput{}, w);
+        const DriveResult res = driveRoute(w, car, trackRoute(), 9.0f, 60 * 240);
+        INFO("reached " << res.reached << " of " << trackRoute().size() << " in " << res.ticks << " ticks; ended at " << car.position().x << ", " << car.position().z);
+        CHECK(res.reached == static_cast<int>(trackRoute().size()));         // all the way round, back to the start
+        CHECK(res.ticks < 60 * 200);                                         // and in a sensible time
+        CHECK(res.airborne);                                                 // the kicker (and the bank's edge) throw it into the air
+        CHECK(res.topSpeed > 12.0f);                                         // the straight lets it open up
+        CHECK(res.worstCrash < 14.0f);                                       // no hard wall hits on the way
+    }
+}
+
+TEST_CASE("The summit can be climbed and driven down, and the ice is slipperier than the road", "[hub][hq][track][drive]") {
+    LevelLoad r = loadLevelFile(levelPath(kAssets, "kodiak_hub"));
+    REQUIRE(r.clean());
+    const World& w = r.level.world;
+    {   // The hill: from the south foot, up the ramp, across the plateau and down the north side.
+        Vehicle car{VehicleType::Snowcat, {135.0f, 0.0f, -20.0f}, 0.0f};
+        for (int i = 0; i < 30; ++i) car.update(kDt, VehicleInput{}, w);
+        const std::vector<glm::vec2> up{{135, -40}, {135, -75}, {135, -105}, {135, -125}};
+        const DriveResult res = driveRoute(w, car, up, 6.0f, 60 * 90);
+        const int reached = res.reached;
+        const float highest = res.highest;
+        CHECK(reached == 4);
+        CHECK(highest > 6.5f);                                            // it stood on the plateau
+    }
+    {   // The ice: the same vehicle, the same throttle, covers less ground in the same time on ice than on the road.
+        const auto distance = [&](float x, float z0) {
+            Vehicle car{VehicleType::SyndicateJeep, {x, 0.02f, z0}, 0.0f};   // heading north along the far side
+            for (int i = 0; i < 20; ++i) car.update(kDt, VehicleInput{}, w);
+            const float z1 = car.position().z;
+            for (int i = 0; i < 90; ++i) {
+                VehicleInput in; in.throttle = 1.0f;
+                car.update(kDt, in, w);
+            }
+            return std::pair{z1 - car.position().z, car.surfaceMaterial()};
+        };
+        const auto [onIce, iceSurface] = distance(230.0f, 11.0f);       // starts at the south end of the patch
+        const auto [onRoad, roadSurface] = distance(230.0f, 30.0f);
+        (void)roadSurface;
+        CHECK(iceSurface == Material::WaterIce);
+        CHECK(onIce > 0.0f);
+        CHECK(onRoad > onIce);
+    }
 }

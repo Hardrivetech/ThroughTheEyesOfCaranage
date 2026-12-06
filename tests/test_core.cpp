@@ -34,7 +34,7 @@ struct TempFile {
 TEST_CASE("Settings round-trip through the INI file", "[settings]") {
     TempFile tmp;
     ui::Settings a;
-    a.sensitivity = 1.7f; a.fov = 100.0f; a.shake = 0.5f; a.vsync = true; a.volume = 0.25f;
+    a.sensitivity = 1.7f; a.fov = 100.0f; a.shake = 0.5f; a.video.vsync = true; a.volume = 0.25f;
     a.invertY = true; a.flash = 0.4f; a.fovKick = 0.3f; a.music = 0.6f; a.sfx = 0.2f;
     ui::saveSettings(a, tmp.path.c_str());
 
@@ -43,7 +43,7 @@ TEST_CASE("Settings round-trip through the INI file", "[settings]") {
     CHECK_THAT(b.sensitivity, WithinAbs(1.7, 1e-4));
     CHECK_THAT(b.fov, WithinAbs(100.0, 1e-4));
     CHECK_THAT(b.shake, WithinAbs(0.5, 1e-4));
-    CHECK(b.vsync);
+    CHECK(b.video.vsync);
     CHECK_THAT(b.volume, WithinAbs(0.25, 1e-4));
     CHECK(b.invertY);
     CHECK_THAT(b.flash, WithinAbs(0.4, 1e-4));

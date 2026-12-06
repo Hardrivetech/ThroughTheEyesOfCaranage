@@ -1,5 +1,10 @@
 #include "core/GameLoop.hpp"
 #include "core/Audio.hpp"
+#include "core/AudioMix.hpp"
+#include "core/GameplaySettings.hpp"
+#include "core/HudSettings.hpp"
+#include "core/VideoSettings.hpp"
+#include "core/Voice.hpp"
 #include "core/Spatial.hpp"
 #include "core/Input.hpp"
 #include "core/InputMap.hpp"
@@ -33,6 +38,7 @@
 #include "game/Viewmodel.hpp"
 #include "game/Weapons.hpp"
 #include "ui/Menu.hpp"
+#include "ui/Subtitles.hpp"
 #include "ui/Text.hpp"
 #include "game/World.hpp"
 #include "gfx/Humanoid.hpp"
@@ -41,6 +47,7 @@
 #include "dev/DevUi.hpp"
 
 #include <GLFW/glfw3.h>
+#include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
@@ -55,6 +62,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -62,7 +70,14 @@ static_assert(carnage::key::Space == GLFW_KEY_SPACE && carnage::key::Escape == G
               carnage::key::LeftShift == GLFW_KEY_LEFT_SHIFT &&
               carnage::key::LeftControl == GLFW_KEY_LEFT_CONTROL &&
               carnage::key::LeftAlt == GLFW_KEY_LEFT_ALT && carnage::key::F1 == GLFW_KEY_F1 &&
-              carnage::key::F12 == GLFW_KEY_F12 && carnage::key::Last == GLFW_KEY_MENU,
+              carnage::key::F12 == GLFW_KEY_F12 && carnage::key::Last == GLFW_KEY_MENU &&
+              carnage::key::Delete == GLFW_KEY_DELETE && carnage::key::PageUp == GLFW_KEY_PAGE_UP &&
+              carnage::key::PageDown == GLFW_KEY_PAGE_DOWN && carnage::key::Home == GLFW_KEY_HOME &&
+              carnage::key::End == GLFW_KEY_END && carnage::key::Tab == GLFW_KEY_TAB &&
+              carnage::key::MouseLeft == carnage::key::MouseBase + GLFW_MOUSE_BUTTON_LEFT &&
+              carnage::key::MouseRight == carnage::key::MouseBase + GLFW_MOUSE_BUTTON_RIGHT &&
+              carnage::key::MouseMiddle == carnage::key::MouseBase + GLFW_MOUSE_BUTTON_MIDDLE &&
+              carnage::key::MouseLast == carnage::key::MouseBase + GLFW_MOUSE_BUTTON_LAST,
               "InputMap key constants must match GLFW");
 
 using namespace carnage;
@@ -82,6 +97,13 @@ namespace {
 
 constexpr const char* kFirstLevel = "level01_escape";
 
+// Runs a function when the scope ends (every return path of the render callback paces the frame).
+template <class F> struct OnExit {
+    F f;
+    ~OnExit() { f(); }
+};
+template <class F> OnExit(F) -> OnExit<F>;
+
 audio::Sfx fireSound(const char* name) {
     const std::string_view n{name};
     if (n == "Fists")   return audio::Sfx::Punch;
@@ -94,6 +116,12 @@ audio::Sfx fireSound(const char* name) {
 } // namespace
 
 int main() {
+    // The settings are read first so the window is created the way the player left it (display mode, resolution,
+    // V-Sync, quality), not created one way and switched. A missing or damaged file just gives the defaults.
+    ui::Settings startupSettings;
+    ui::loadSettings(startupSettings, "carnage_settings.ini");
+    renderer::setInitialVideo(startupSettings.video);
+
     SubsystemManager subsystems{kSubsystems};
     if (!subsystems.initAll()) return EXIT_FAILURE;
 
@@ -132,10 +160,21 @@ int main() {
     // Props: render-only meshes sitting on the collision-only pillar blocks.
     const auto buildProps = [&] {
         renderer::clearProps();
+        renderer::clearModels();
+        // Realistic models placed by the level's `prop` records. A model's front is +Z; yaw turns it the way a
+        // spawn's yaw turns the player, so yaw 0 faces -Z.
+        for (const PropSpawn& p : level.props) {
+            const int id = renderer::loadModel(p.model.c_str());
+            if (id < 0) continue;
+            glm::mat4 xf = glm::translate(glm::mat4(1.0f), p.pos);
+            xf = glm::rotate(xf, p.yaw + glm::pi<float>(), glm::vec3(0.0f, 1.0f, 0.0f));
+            xf = glm::scale(xf, glm::vec3(p.scale));
+            renderer::addModel(id, xf, p.snow);
+        }
         const int pillar = renderer::loadMesh("meshes/pillar.obj");
         if (pillar < 0) return;
         for (const Block& b : world.blocks()) {
-            if (b.visible || b.door >= 0) continue;
+            if (b.visible || b.door >= 0 || b.decor) continue;
             const glm::vec3 c{(b.min.x + b.max.x) * 0.5f, 0.0f, (b.min.y + b.max.y) * 0.5f};
             renderer::addProp(pillar, glm::translate(glm::mat4(1.0f), c),
                               glm::vec3(0.5f), Material::Concrete);
@@ -147,14 +186,58 @@ int main() {
     std::uint64_t     lastTicks = 0, lastFrames = 0, ticks = 0, frames = 0;
 
     ui::Menu menu;
-    ui::loadSettings(menu.settings(), "carnage_settings.ini");
+    menu.settings() = startupSettings;
+    {   // What this machine can do decides which choices the settings screen offers.
+        const renderer::Capabilities& caps = renderer::capabilities();
+        ui::OptionsContext oc;
+        oc.maxSamples     = caps.maxSamples;
+        oc.maxTextureSize = caps.maxTextureSize;
+        oc.maxAnisotropy  = caps.maxAnisotropy;
+        oc.resolutions    = buildResolutionList(caps.modes, caps.monitorW, caps.monitorH);
+        menu.setOptionsContext(std::move(oc));
+    }
     input::setCursorCaptured(false);  // start on the main menu
-    renderer::setVsync(menu.settings().vsync);
-    audio::setMasterVolume(menu.settings().volume);
-    bool appliedVsync = menu.settings().vsync;
+
+    // Pushes the settings to the parts of the game that act on them. Called every frame; each call only does
+    // work when its setting changed (the renderer compares the whole video struct, the rest are cheap stores).
+    VideoSettings appliedVideo = menu.settings().video;
+    bool          appliedRaw   = !menu.settings().rawMouse;   // force the first call
+    const auto applySettings = [&] {
+        const ui::Settings& st = menu.settings();
+        if (st.video != appliedVideo) {
+            appliedVideo = st.video;
+            renderer::applyVideo(appliedVideo);
+        }
+        if (st.rawMouse != appliedRaw) {
+            appliedRaw = st.rawMouse;
+            input::setRawMouse(appliedRaw);
+        }
+        audio::setMasterVolume(st.volume);
+        audio::setMusicVolume(st.music);
+        audio::setSfxVolume(st.sfx);
+        audio::setVoiceVolume(st.voice);
+        audio::setAmbienceVolume(st.ambience);
+        audio::setDuckStrength(st.duck);
+        audio::setSuspended(focusGainTarget(st.muteUnfocused, renderer::focused()) == 0.0f);
+        Hud::setPalette(paletteFor(st.colorBlind));
+    };
+    renderer::applyVideo(appliedVideo);   // nothing to redo if the window was created to match
+    input::setRawMouse(menu.settings().rawMouse);
+    appliedRaw = menu.settings().rawMouse;
+    applySettings();
     constexpr float kFovKick = 18.0f;
     float fovPrev = menu.settings().fov, fovCur = menu.settings().fov;
 
+    // Spoken dialogue: a subtitle or prompt that has a recorded clip (assets/voice/lines.txt) is read aloud.
+    const auto speak = [](std::string_view subtitle) {
+        if (const voice::Line* l = voice::shipped().find(subtitle)) audio::playVoice(l->clip);
+    };
+    const char* voicedCutsceneLine = nullptr;   // the cutscene subtitle whose clip was last started
+
+    HoldToggle         sprintLatch, crouchLatch;   // sprint / crouch in toggle mode
+    MouseSmoother      mouseSmoother;
+    Clock::time_point  lastLook = Clock::now();
+    FramePacer         pacer;
     Camera             camera;
     TraumaManager      trauma;
     CameraFeel         feel;
@@ -200,6 +283,10 @@ int main() {
     // the player's place. False if the world could not be uploaded (the game is closing).
     const auto applySession = [&]() -> bool {
         const unsigned e = session.takeEvents();
+        if (e & (kWorldReplaced | kRestarted | kCheckpointReloaded)) {
+            audio::stopVoice();   // a line from the level just left must not talk over the new one
+            voicedCutsceneLine = nullptr;
+        }
         if (e & kWorldReplaced) {
             audio::setAmbience(level.environment.ambience);   // wind and surf outdoors, the dripping building indoors
             if (!renderer::uploadWorld(world)) {
@@ -245,6 +332,17 @@ int main() {
     dev::FrameProfile prof;
     dev::StatsInfo    statsInfo;
     Clock::time_point lastFrameStart = Clock::now();
+
+    // The frame-rate readout in the top right corner (the FPS counter setting): the rate over the last second.
+    const auto drawFps = [&](std::vector<OverlayRect>& out, float asp) {
+        if (!menu.settings().showFps) return;
+        const std::string text = "FPS " + std::to_string(statsInfo.fps);
+        constexpr float px = 0.0060f;
+        const float w = ui::textWidth(text, px, asp);
+        const glm::vec2 at{0.985f - w, 0.975f};
+        ui::drawText(out, text, {at.x + 0.0015f / asp, at.y - 0.0015f}, px, asp, {0.0f, 0.0f, 0.0f, 0.7f});
+        ui::drawText(out, text, at, px, asp, {0.75f, 1.0f, 0.75f, 0.95f});
+    };
 
     // World sound with occlusion: geometry between the ear and the source
     // (a closed door, a wall) muffles it. One raycast per sound, game thread.
@@ -504,13 +602,23 @@ int main() {
         // Once per frame: events, then mouse look at render rate.
         [&] {
             renderer::pollEvents();
+            applySettings();
+            const auto nowLook = Clock::now();
+            const float lookDt = std::chrono::duration<float>(nowLook - lastLook).count();
+            lastLook = nowLook;
             if (!menu.active() && !briefing.active() && !session.extraction.active() && !health.dead && !dev.consoleOpen && !dev.menuOpen) {
-                glm::vec2 d = input::consumeMouseDelta() * menu.settings().sensitivity;
-                if (menu.settings().invertY) d.y = -d.y;
+                const ui::Settings& st = menu.settings();
+                glm::vec2 d = mouseSmoother.filter(input::consumeMouseDelta(), lookDt, st.mouseSmoothing);
+                d.x *= st.sensitivity;
+                d.y *= st.sensitivityY;
+                if (st.invertY) d.y = -d.y;
                 camera.look(d);
                 if (vehicles.driving()) camera.setYaw(clampLookYaw(camera.yaw()));  // the head turns only so far
             }
-            else                (void)input::consumeMouseDelta();
+            else {
+                (void)input::consumeMouseDelta();
+                mouseSmoother.reset();
+            }
         },
         // Fixed 60 Hz tick.
         [&](double dt) {
@@ -595,9 +703,16 @@ int main() {
                                   input::pressed(GLFW_KEY_ENTER) || input::pressed(GLFW_KEY_KP_ENTER);
                 const CompletionStep step = session.updateCompletion(static_cast<float>(dt), skip);
                 if (step == CompletionStep::Waiting) {
-                    audio::setRotorLevel(session.extraction.frame(1.0f).rotorLoudness);
+                    const ExtractionFrame voiceFrame = session.extraction.frame(1.0f);
+                    audio::setRotorLevel(voiceFrame.rotorLoudness);
+                    if (voiceFrame.subtitleText != voicedCutsceneLine) {   // a new line has started (or the last one ended)
+                        voicedCutsceneLine = voiceFrame.subtitleText;
+                        if (voicedCutsceneLine) speak(voicedCutsceneLine);
+                    }
                 } else {
                     audio::setRotorLevel(0.0f);
+                    audio::stopVoice();   // skipped or finished: the line must not carry on into the briefing
+                    voicedCutsceneLine = nullptr;
                     if (step == CompletionStep::Briefing) renderer::clearBriefingImage();
                     if (step == CompletionStep::MainMenu) {
                         menu.showMain();
@@ -617,10 +732,24 @@ int main() {
                 mi2.clicked = input::mousePressed(GLFW_MOUSE_BUTTON_LEFT);
                 mi2.held    = input::mouseDown(GLFW_MOUSE_BUTTON_LEFT);
                 mi2.esc     = input::pressed(GLFW_KEY_ESCAPE) && !dev.consoleOpen && !dev.menuOpen;
-                mi2.key     = input::lastKeyPressed();
+                mi2.key     = input::lastBindPressed();   // a key, a mouse button or a wheel notch: what a rebind captures
                 mi2.up      = input::pressedRepeat(GLFW_KEY_UP) || input::pressedRepeat(GLFW_KEY_W);
                 mi2.down    = input::pressedRepeat(GLFW_KEY_DOWN) || input::pressedRepeat(GLFW_KEY_S);
                 mi2.confirm = input::pressed(GLFW_KEY_ENTER) || input::pressed(GLFW_KEY_KP_ENTER) || input::pressed(GLFW_KEY_SPACE);
+                mi2.left    = input::pressedRepeat(GLFW_KEY_LEFT);
+                mi2.right   = input::pressedRepeat(GLFW_KEY_RIGHT);
+                mi2.pageUp  = input::pressedRepeat(GLFW_KEY_PAGE_UP);
+                mi2.pageDown = input::pressedRepeat(GLFW_KEY_PAGE_DOWN);
+                mi2.home    = input::pressed(GLFW_KEY_HOME);
+                mi2.end     = input::pressed(GLFW_KEY_END);
+                {
+                    const bool shift = input::down(GLFW_KEY_LEFT_SHIFT) || input::down(GLFW_KEY_RIGHT_SHIFT);
+                    mi2.tabNext = (input::pressed(GLFW_KEY_TAB) && !shift) || input::pressed(GLFW_KEY_E);
+                    mi2.tabPrev = (input::pressed(GLFW_KEY_TAB) && shift) || input::pressed(GLFW_KEY_Q);
+                }
+                mi2.del     = input::pressed(GLFW_KEY_DELETE);
+                mi2.scroll  = input::scrollThisTick();
+                mi2.dt      = static_cast<float>(dt);
                 menu.setContext(session.menuContext());
                 const bool wasActive = menu.active();
                 const bool fromMainMenu = menu.atMainMenu();   // before update(): Play from the main menu is New Game
@@ -633,14 +762,9 @@ int main() {
                 if (mo.cursor == CursorAction::Release) input::setCursorCaptured(false);
                 if (mo.showMainMenu) menu.showMain();
                 if (!mo.notice.empty()) menu.notify(mo.notice);
-                if (menu.settings().vsync != appliedVsync) {
-                    appliedVsync = menu.settings().vsync;
-                    renderer::setVsync(appliedVsync);
-                }
-                audio::setMasterVolume(menu.settings().volume);
-                audio::setMusicVolume(menu.settings().music);
-                audio::setSfxVolume(menu.settings().sfx);
+                applySettings();
                 audio::setMenuMusic(menu.atMainMenu());
+                if (menu.active()) { sprintLatch.reset(); crouchLatch.reset(); }
                 if (menu.soundClick()) audio::play(audio::Sfx::UiClick, 0.6f);
                 else if (menu.soundHover()) audio::play(audio::Sfx::UiHover, 0.4f);
                 if (wasActive || menu.active()) {
@@ -650,8 +774,9 @@ int main() {
                 }
             }
             const InputMap& km = menu.settings().keys;
-            const auto kDown    = [&](Action a) { return input::down(km.key(a)); };
-            const auto kPressed = [&](Action a) { return input::pressed(km.key(a)); };
+            // Every action has two bindings; either one counts. A binding can be a key, a mouse button or the wheel.
+            const auto kDown    = [&](Action a) { return input::codeDown(km.key(a)) || input::codeDown(km.secondary(a)); };
+            const auto kPressed = [&](Action a) { return input::codePressed(km.key(a)) || input::codePressed(km.secondary(a)); };
             if (input::pressed(GLFW_KEY_F5))     renderer::reloadShaders();
 
             health.update(fdt);
@@ -674,8 +799,12 @@ int main() {
             // 1-5 equips the right hand; Alt+2..5 equips the left hand; Alt+1
             // empties it.
             const bool alt = kDown(Action::LeftHandMod);
+            // The wheel (or whatever is bound to next / previous) cycles the right-hand weapon.
+            const int cycle = (kPressed(Action::WeaponNext) ? 1 : 0) - (kPressed(Action::WeaponPrev) ? 1 : 0);
+            const std::size_t cycled = cycle != 0 ? cycleWeapon(current, cycle, weapons.size()) : current;
             for (std::size_t i = 0; i < weapons.size(); ++i) {
-                if (!input::pressed(km.weaponKey(i))) continue;
+                const bool slotKey = input::codePressed(km.weaponKey(i)) || input::codePressed(km.weaponSecondary(i));
+                if (!slotKey && !(cycle != 0 && !alt && i == cycled)) continue;
                 if (alt) {
                     if (i == 0) offhand.reset();
                     else { offhand = makeWeapon(i); offhand->equip(); }
@@ -732,12 +861,20 @@ int main() {
             mi.move = {
                 static_cast<float>(kDown(Action::Right)) - static_cast<float>(kDown(Action::Left)),
                 static_cast<float>(kDown(Action::Forward)) - static_cast<float>(kDown(Action::Back))};
-            mi.sprint        = kDown(Action::Sprint);
-            mi.crouchHeld    = kDown(Action::Crouch) || kDown(Action::CrouchAlt);
-            mi.crouchPressed = kPressed(Action::Crouch) || kPressed(Action::CrouchAlt);
             mi.jumpPressed   = kPressed(Action::Jump);
             mi.jumpHeld      = kDown(Action::Jump);
-            if (!alive) mi = MoveInput{};  // death locks movement input
+            {
+                // Sprint and crouch are hold or toggle, as chosen. A toggled sprint ends when you stop moving
+                // forward; a toggled crouch ends with a jump.
+                const ui::Settings& st = menu.settings();
+                const bool crouchDown    = kDown(Action::Crouch) || kDown(Action::CrouchAlt);
+                const bool crouchPressed = kPressed(Action::Crouch) || kPressed(Action::CrouchAlt);
+                if (mi.jumpPressed) crouchLatch.reset();
+                mi.sprint        = sprintLatch.update(kDown(Action::Sprint), kPressed(Action::Sprint), st.sprintMode, mi.move.y > 0.1f);
+                mi.crouchHeld    = crouchLatch.update(crouchDown, crouchPressed, st.crouchMode);
+                mi.crouchPressed = crouchPressed;
+            }
+            if (!alive) { mi = MoveInput{}; sprintLatch.reset(); crouchLatch.reset(); }  // death locks movement input
             // Vehicles always move (a parked one brakes to a halt); the driver rides along, so the
             // player is put on the seat each tick and enemies and trigger volumes see the driver.
             {
@@ -768,8 +905,8 @@ int main() {
             aim.muzzle  = aim.origin + q * muzzleLocal(weapon.stats());
 
             TriggerInput trig;
-            trig.held    = input::mouseDown(GLFW_MOUSE_BUTTON_LEFT);
-            trig.pressed = input::mousePressed(GLFW_MOUSE_BUTTON_LEFT);
+            trig.held    = kDown(Action::FireRight);
+            trig.pressed = kPressed(Action::FireRight);
             // R reloads the right hand, or the left one when a left weapon is
             // equipped and Q is used; with only one weapon R is enough.
             trig.reload  = kPressed(Action::ReloadRight);
@@ -800,7 +937,8 @@ int main() {
                     const float t01 = w.stats().trauma;
                     trauma.add(t01);
                     feel.onFire(std::clamp(t01 * 2.0f, 0.2f, 1.5f), side);
-                    if (w.stats().flashSize > 0.0f) blind.add(w.stats().flashSize * 2.2f * menu.settings().flash);
+                    if (w.stats().flashSize > 0.0f)
+                        blind.add(w.stats().flashSize * 2.2f * menu.settings().flash * flashLimits(menu.settings().reduceFlashing).blindScale);
                     effects.onShot(w.stats(), aim.origin + q * ejectionPortLocal(w.stats(), hand),
                                    aim.right, aim.up, aim.forward, player.velocity());
                 }
@@ -808,8 +946,8 @@ int main() {
             fireHand(weapon, trig, Hand::Right);
             if (left) {
                 TriggerInput lt;
-                lt.held    = input::mouseDown(GLFW_MOUSE_BUTTON_RIGHT);
-                lt.pressed = input::mousePressed(GLFW_MOUSE_BUTTON_RIGHT);
+                lt.held    = kDown(Action::FireLeft);
+                lt.pressed = kPressed(Action::FireLeft);
                 lt.reload  = kPressed(Action::ReloadLeft);
                 if (!alive || driving) lt = TriggerInput{};
                 fireHand(*left, lt, Hand::Left);
@@ -848,7 +986,7 @@ int main() {
                 }
                 InteractInput ii;
                 ii.grabPressed  = grabPress;
-                ii.swingPressed = alive && holdingItem && input::mousePressed(GLFW_MOUSE_BUTTON_LEFT);
+                ii.swingPressed = alive && holdingItem && kPressed(Action::FireRight);
                 InteractContext ic;
                 ic.eye       = aim.origin;
                 ic.forward   = aim.forward;
@@ -892,7 +1030,7 @@ int main() {
                     if (float arc = 0.0f; attackAngle(player.position(), worldYaw(), from, arc)) damageArcs.add(arc, k);
                     trauma.add(0.25f + 0.5f * k);
                     feel.onDamage(k, side);
-                    blind.add(0.08f + 0.2f * k);
+                    blind.add((0.08f + 0.2f * k) * flashLimits(menu.settings().reduceFlashing).blindScale);
                     dmgFlash = std::max(dmgFlash, 0.5f + 0.5f * k);
                     audio::play(audio::Sfx::HitBody, 0.9f);
                     if (health.dead) {
@@ -974,6 +1112,7 @@ int main() {
                         break;
                     case TriggerAction::Prompt:
                         prompts.show(expandPromptText(te.text, km), te.time, te.clearOn);
+                        speak(te.text);
                         break;
                     case TriggerAction::Portal:
                         portal = {te.target, te.targetSpawn};  // acted on after the loop: it replaces the level
@@ -1029,6 +1168,7 @@ int main() {
             if (ev.wallRunStarted)    trauma.add(0.12f);
             if (ev.wallJumped)        trauma.add(0.20f);
             if (ev.jumped)            trauma.add(0.04f);
+            feel.setBobScale(menu.settings().headBob);
             if (!driving) {
                 feel.tick(fdt, {player.velocity(), camera.yaw(), player.state(),
                                 player.grounded(), ev});
@@ -1078,6 +1218,16 @@ int main() {
             ++ticks;
         },
         [&](double alpha) {
+            // Whatever way this frame ends (menu, briefing, cutscene, game), wait out the rest of the FPS limit.
+            const OnExit pace{[&] {
+                const double now = std::chrono::duration<double>(Clock::now().time_since_epoch()).count();
+                const double wait = pacer.wait(now, menu.settings().video.fpsLimit);
+                if (wait <= 0.0) return;
+                const auto target = Clock::now() + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(wait));
+                // Sleep for most of it (sleeps overshoot by a millisecond or more), then spin the last stretch for accuracy.
+                if (wait > 0.002) std::this_thread::sleep_for(std::chrono::duration<double>(wait - 0.0015));
+                while (Clock::now() < target) std::this_thread::yield();
+            }};
             const auto tFrame = Clock::now();
             dev::FrameProfile::ema(prof.frameMs,
                 std::chrono::duration<float, std::milli>(tFrame - lastFrameStart).count());
@@ -1098,7 +1248,7 @@ int main() {
                 // The helicopter pickup: a scripted camera over the level, the helicopter and Vance drawn as boxes,
                 // cinema bars, subtitles and the fade (see game/Extraction.hpp).
                 const ExtractionFrame ef = session.extraction.frame(static_cast<float>(alpha));
-                const Environment env = sanitized(level.environment);
+                const Environment env = renderer::effectiveEnvironment(level.environment);   // the view-distance setting applies here too
                 renderer::SceneParams sp;
                 sp.view                = glm::lookAt(ef.eye, ef.target, glm::vec3(0.0f, 1.0f, 0.0f));
                 sp.projection          = perspectiveReverseZ(glm::radians(ef.fovDegrees), renderer::aspect(), 0.1f, env.farPlane);
@@ -1132,21 +1282,16 @@ int main() {
                     overlay.push_back({{-1.0f, 1.0f - bar}, {1.0f, 1.0f}, {0.0f, 0.0f, 0.0f, 1.0f}});
                     overlay.push_back({{-1.0f, -1.0f}, {1.0f, -1.0f + bar}, {0.0f, 0.0f, 0.0f, 1.0f}});
                 }
-                if (ef.subtitleText && ef.subtitleAlpha > 0.0f) {
-                    const std::string_view line = ef.subtitleText;
-                    const float px = std::min(0.0075f, 1.76f * asp / (6.0f * static_cast<float>(line.size())));
-                    const float w  = ui::textWidth(line, px, asp);
-                    const glm::vec2 at{-0.5f * w, -1.0f + bar + 0.07f + 7.0f * px};
-                    overlay.push_back({{at.x - 0.03f, at.y - 7.0f * px - 0.02f}, {at.x + w + 0.03f, at.y + 0.02f}, {0.0f, 0.0f, 0.0f, 0.55f * ef.subtitleAlpha}});
-                    ui::drawText(overlay, line, {at.x + 0.0015f / asp, at.y - 0.0015f}, px, asp, {0.0f, 0.0f, 0.0f, 0.6f * ef.subtitleAlpha});
-                    ui::drawText(overlay, line, at, px, asp, {0.95f, 0.93f, 0.88f, 0.95f * ef.subtitleAlpha});
-                }
+                if (ef.subtitleText && ef.subtitleAlpha > 0.0f && menu.settings().subtitles)
+                    ui::drawSubtitle(overlay, ef.subtitleText, asp, bar, ef.subtitleAlpha, menu.settings().subtitleSize,
+                                     menu.settings().subtitleBackground);
                 {
                     constexpr std::string_view kHint = "SPACE / ESC: SKIP";
                     const float px = 0.0042f;
                     ui::drawText(overlay, kHint, {0.97f - ui::textWidth(kHint, px, asp), -0.97f + bar + 0.05f}, px, asp, {0.9f, 0.9f, 0.9f, 0.55f});
                 }
                 if (ef.fade > 0.0f) overlay.push_back({{-1.0f, -1.0f}, {1.0f, 1.0f}, {0.0f, 0.0f, 0.0f, ef.fade}});
+                drawFps(overlay, asp);
                 renderer::drawOverlay(overlay);
                 renderer::endFrame();
                 ++frames;
@@ -1156,7 +1301,7 @@ int main() {
             const Weapon& weapon = *weapons[current];
             const Weapon* left   = (offhand && !interact.holding()) ? offhand.get() : nullptr;
             camera.fovDegrees = fovPrev + (fovCur - fovPrev) * a;
-            camera.farPlane   = sanitized(level.environment).farPlane;
+            camera.farPlane   = renderer::effectiveEnvironment(level.environment).farPlane;   // shortened by the view-distance setting
             ShakeOffset shakeOff = trauma.sample(a);
             const ShakeOffset fo = feel.sample(a);
             shakeOff.translation += fo.translation;
@@ -1180,13 +1325,18 @@ int main() {
             sp.env   = level.environment;
             sp.clearedGates = session.clearedGates();   // finished mission gates are drawn in a different tint
             sp.shake = trauma.shake() * menu.settings().shake;
+            const FlashLimits limits = flashLimits(menu.settings().reduceFlashing);
             sp.flash = blind.sample(a);
+            sp.flashCap        = limits.postFlashCap;
+            sp.speedLinesRoll  = limits.speedLinesRoll;
             {
                 static const MovementConfig moveCfg{};  // the player runs on the defaults
                 // The speed lines start 10% above a vehicle's plain top speed, so they show when it boosts.
-                sp.fx = drv ? computePostFx(drv->speed(), drv->topSpeed(), drv->boostTopSpeed(), sp.shake, health.health, sp.time)
+                // "Reduce flashing" also takes the low-health heartbeat out of the vignette.
+                const float pulseHealth = limits.heartbeat ? health.health : PlayerHealth::kMaxHealth;
+                sp.fx = drv ? computePostFx(drv->speed(), drv->topSpeed(), drv->boostTopSpeed(), sp.shake, pulseHealth, sp.time)
                             : computePostFx(player.horizontalSpeed(), moveCfg.sprintSpeed, moveCfg.maxSpeed, sp.shake,
-                                            health.health, sp.time);
+                                            pulseHealth, sp.time);
             }
 
             boxes.clear();
@@ -1229,7 +1379,7 @@ int main() {
                 if (!w.flashing()) return;
                 const glm::vec3 muzzle =
                     glm::vec3(glm::inverse(view) * glm::vec4(muzzleLocal(w.stats(), h), 1.0f));
-                lights.push_back({muzzle, glm::vec3(5.0f, 3.2f, 1.4f) * w.flashT(), 9.0f});
+                lights.push_back({muzzle, glm::vec3(5.0f, 3.2f, 1.4f) * w.flashT() * limits.lightScale, 9.0f});
             };
             flashLight(weapon, Hand::Right);
             if (left) flashLight(*left, Hand::Left);
@@ -1252,8 +1402,17 @@ int main() {
             const auto tScene = Clock::now();
 
             overlay.clear();
+            const ui::Settings& hs = menu.settings();
+            // HUD scale: each piece grows or shrinks about the edge of the screen it is attached to (top, bottom or the
+            // centre), so it never leaves the screen at 150% or drifts into the middle at 75%.
+            const glm::vec2 kTop{0.0f, 1.0f}, kBottom{0.0f, -1.0f}, kCentre{0.0f, 0.0f};
+            const auto scaled = [&](glm::vec2 anchor, auto&& draw) {
+                const std::size_t from = overlay.size();
+                draw();
+                scaleRects(overlay, from, anchor, hs.hudScale);
+            };
             if (!menu.active()) {
-                hud.build(weapon, left, effects, proj * view, renderer::aspect(), overlay, drv == nullptr);
+                hud.build(weapon, left, effects, proj * view, renderer::aspect(), overlay, drv == nullptr, hs.hudOptions());
                 const std::string grabKey = keyName(menu.settings().keys.key(Action::Grab));  // a string, not a view: keyName returns a temporary
                 const bool holdingEnemy = enemies.heldIndex() >= 0;
                 const bool staggeredInReach =
@@ -1278,47 +1437,57 @@ int main() {
                             vh = vehicleHud(false, true, vehicles.at(static_cast<std::size_t>(vi)).type(), 0.0f, 0.0f, 1.0f, 0.0f, false, false);
                     }
                     if (!drv) {
-                        Hud::seize(seizeHud(holdingEnemy, staggeredInReach, shieldHp, shieldMax, heldSeconds), grabKey,
-                                   renderer::aspect(), overlay);
-                        if (!holdingEnemy && !staggeredInReach && !interact.holding() && interact.canGrab() &&
-                            vh.state == VehicleHudState::None)
-                            Hud::prompt(grabKey, "GRAB", renderer::aspect(), overlay);
-                        Hud::momentum(momentumGauge(player.horizontalSpeed()), renderer::aspect(), overlay);
+                        scaled(kCentre, [&] {
+                            Hud::seize(seizeHud(holdingEnemy, staggeredInReach, shieldHp, shieldMax, heldSeconds), grabKey,
+                                       renderer::aspect(), overlay);
+                            if (!holdingEnemy && !staggeredInReach && !interact.holding() && interact.canGrab() &&
+                                vh.state == VehicleHudState::None)
+                                Hud::prompt(grabKey, "GRAB", renderer::aspect(), overlay);
+                        });
+                        scaled(kBottom, [&] { Hud::momentum(momentumGauge(player.horizontalSpeed()), renderer::aspect(), overlay); });
                     }
-                    Hud::vehicle(vh, grabKey, renderer::aspect(), overlay);
+                    // The "enter" prompt sits by the crosshair; the driving gauges sit on the bottom edge.
+                    scaled(vh.state == VehicleHudState::CanEnter ? kCentre : kBottom,
+                           [&] { Hud::vehicle(vh, grabKey, renderer::aspect(), overlay); });
                     // The objective marker and the mission gate under the crosshair: values from the session, rules in
                     // HudState (a marker is derived from the live state each frame, so a load resets it by itself).
                     {
                         const GameSession::ObjectiveTarget ot = session.objective();
                         const MarkerContext mc{ot.valid, drv != nullptr, health.dead, menu.active(), briefing.active(), levelComplete};
-                        Hud::objectiveMarker(objectiveMarker(player.position(), worldYaw(), ot.pos, ot.radius, mc), renderer::aspect(), overlay);
+                        if (hs.objectiveMarker)
+                            scaled(kTop, [&] {
+                                Hud::objectiveMarker(objectiveMarker(player.position(), worldYaw(), ot.pos, ot.radius, mc), renderer::aspect(), overlay);
+                            });
                         if (!drv && !levelComplete)
                             if (const GameSession::GateView gv = session.gateInView(eyeP, camera.orientation({0.0f, 0.0f}) * glm::vec3(0.0f, 0.0f, -1.0f)); gv.valid)
-                                Hud::gate(gv.text(), gv.cleared, renderer::aspect(), overlay);
+                                scaled(kCentre, [&] { Hud::gate(gv.text(), gv.cleared, renderer::aspect(), overlay); });
                     }
-                    Hud::damageArcs(damageArcs.arcs(), renderer::aspect(), overlay);
+                    if (hs.damageArcs) scaled(kCentre, [&] { Hud::damageArcs(damageArcs.arcs(), renderer::aspect(), overlay); });
                     if (!drv) Hud::crosshairWarning(crosshairWarning(health.health, sp.time), renderer::aspect(), overlay);
                 }
-                if (!health.dead && !levelComplete && prompts.active())
-                    Hud::tutorial(prompts.text(), prompts.alpha(), renderer::aspect(), overlay);
+                if (!health.dead && !levelComplete && prompts.active() && hs.tutorialPrompts)
+                    scaled(kTop, [&] { Hud::tutorial(prompts.text(), prompts.alpha(), renderer::aspect(), overlay); });
                 if (!health.dead) {
                     if (levelComplete) {
-                        Hud::objective("LEVEL COMPLETE", renderer::aspect(), overlay);
+                        scaled(kTop, [&] { Hud::objective("LEVEL COMPLETE", renderer::aspect(), overlay); });
                     } else if (objectiveMsgTime > 0.0f) {
-                        Hud::objective(objectiveMsg, renderer::aspect(), overlay);
+                        scaled(kTop, [&] { Hud::objective(objectiveMsg, renderer::aspect(), overlay); });
                     } else if (const int s = session.hudSector(); s >= 0) {
                         const int total = enemies.totalInSector(s);
                         const int left  = enemies.aliveInSector(combat, s);
-                        Hud::objective("CLEAR THE SECTOR: " + std::to_string(total - left) + "/" + std::to_string(total),
-                                       renderer::aspect(), overlay);
+                        scaled(kTop, [&] {
+                            Hud::objective("CLEAR THE SECTOR: " + std::to_string(total - left) + "/" + std::to_string(total),
+                                           renderer::aspect(), overlay);
+                        });
                     }
                 }
             }
             if (!menu.active()) {
-                Hud::vitals(health.health01(), health.armor01(), dmgFlash, health.deathFade(),
-                            health.dead, renderer::aspect(), overlay);
+                Hud::vitals(health.health01(), health.armor01(), dmgFlash * limits.damageFlash, health.deathFade(),
+                            health.dead, renderer::aspect(), overlay, hs.hudScale);
             }
             menu.draw(overlay);
+            drawFps(overlay, renderer::aspect());
             if (dev.menuOpen)
                 dev::drawMenu(dev, input::cursorNdc(), renderer::aspect(), overlay);
             if (!menu.active() || dev.consoleOpen || dev.menuOpen)

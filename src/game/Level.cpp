@@ -171,6 +171,43 @@ bool parseVehicle(Record& r, LevelData& level) {
     return true;
 }
 
+bool parseProp(Record& r, LevelData& level) {
+    PropSpawn p;
+    if (const auto m = r.raw("model")) {
+        if (rec::validId(*m)) p.model = std::string(*m);
+        else r.fail("bad model name '" + std::string(*m) + "' (lower-case letters, digits and _)");
+    } else {
+        r.fail("missing 'model'");
+    }
+    p.pos   = r.vec3("pos", p.pos, true);
+    p.yaw   = glm::radians(r.number("yaw", 0.0f));
+    p.scale = r.number("scale", 1.0f);
+    p.snow  = r.number("snow", 1.0f);
+    if (!r.failed() && !(p.scale >= 0.05f && p.scale <= 20.0f)) r.fail("'scale' must be between 0.05 and 20");
+    if (!r.failed() && !(p.snow >= 0.0f && p.snow <= 1.0f)) r.fail("'snow' must be between 0 and 1");
+    float solid[3] = {0.0f, 0.0f, 0.0f};
+    const bool hasSolid = r.has("solid");
+    if (hasSolid) {
+        r.vec("solid", solid, 3, true);
+        for (const float s : solid)
+            if (!r.failed() && !(s > 0.0f && s <= 200.0f)) r.fail("'solid' sizes must be between 0 and 200 metres");
+    }
+    r.finish();
+    if (r.failed()) return false;
+    level.props.push_back(p);
+    if (hasSolid) {
+        Block b;
+        b.min      = {p.pos.x - solid[0] * 0.5f, p.pos.z - solid[1] * 0.5f};
+        b.max      = {p.pos.x + solid[0] * 0.5f, p.pos.z + solid[1] * 0.5f};
+        b.h0 = b.h1 = p.pos.y + solid[2];
+        b.base     = p.pos.y;
+        b.visible  = false;
+        b.decor    = true;
+        level.world.add(b);
+    }
+    return true;
+}
+
 bool parseTrigger(Record& r, LevelData& level) {
     TriggerVolume t;
     const auto when = r.raw("when");
@@ -411,6 +448,12 @@ void mergePiece(Piece& parent, const Piece& child, const Placement& place, const
         nk.yaw = k.yaw + place.yawRadians();
         p.pickups.push_back(nk);
     }
+    for (const PropSpawn& pr : c.props) {
+        PropSpawn np = pr;
+        np.pos = place.point(pr.pos);
+        np.yaw = pr.yaw + place.yawRadians();
+        p.props.push_back(np);
+    }
     for (const VehicleSpawn& v : c.vehicles) {
         VehicleSpawn nv = v;
         nv.pos = place.point(v.pos);
@@ -533,6 +576,7 @@ Piece parsePiece(ParseCtx& ctx, std::string_view text, const std::string& file, 
         else if (kind == "enemy")     ok = parseEnemy(r, level);
         else if (kind == "pickup")    ok = parsePickup(r, level);
         else if (kind == "vehicle")   ok = parseVehicle(r, level);
+        else if (kind == "prop")      ok = parseProp(r, level);
         else if (kind == "trigger") {
             ok = parseTrigger(r, level);
             if (ok) piece.locs.push_back({file, lineNo});

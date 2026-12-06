@@ -95,10 +95,13 @@ inline constexpr std::size_t kMaxPromptChars = 90;  // keeps one line on screen 
 
 // The HUD font has no braces, so `{name}` placeholders are always expanded
 // before drawing. Names are the settings-file keys of the bindable actions
-// (forward, sprint, jump, grab, weapon1, ...), plus the fixed mouse buttons.
+// (forward, sprint, jump, grab, weapon1, fire_right, ...), plus lmb and rmb for the two triggers. A binding can be a
+// key, a mouse button or the wheel; the first (primary) one is shown.
 inline bool promptPlaceholder(std::string_view name, const InputMap& keys, std::string& out) {
-    if (name == "lmb") { out = "LEFT CLICK";  return true; }
-    if (name == "rmb") { out = "RIGHT CLICK"; return true; }
+    // {lmb} and {rmb} are the two trigger buttons: whatever is bound to firing the right and the left hand
+    // (the left and right mouse buttons until the player rebinds them).
+    if (name == "lmb") { out = keyName(keys.key(Action::FireRight)); return true; }
+    if (name == "rmb") { out = keyName(keys.key(Action::FireLeft));  return true; }
     for (std::size_t i = 0; i < kActionCount; ++i) {
         if (name == kActionInfo[i].ini) { out = keyName(keys.key(i)); return true; }
     }
