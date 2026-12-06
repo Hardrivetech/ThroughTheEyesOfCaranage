@@ -36,7 +36,7 @@ namespace carnage {
 //           an unknown name keeps the block with the default material and reports an issue.)
 //   light   pos=x,y,z [color=r,g,b] [radius=m]
 //   target  pos=x,y,z [patrol=m]
-//   enemy   pos=x,y,z type=melee|ranged [sector=<id>]
+//   enemy   pos=x,y,z type=melee|ranged|heavy [sector=<id>]   (kind= is accepted in place of type=)
 //   pickup  kind=pipe|bat|barrel pos=x,y,z [yaw=rad]
 //   vehicle type=snowcat|syndicate_jeep pos=x,y,z [yaw=<degrees>]
 //           (a drivable vehicle parked on the ground at pos; yaw as for `spawn`)

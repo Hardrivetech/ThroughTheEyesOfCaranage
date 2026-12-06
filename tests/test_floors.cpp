@@ -227,7 +227,7 @@ TEST_CASE("A door counts as solid when deciding what is an interior floor", "[au
 
 TEST_CASE("The shipped Kodiak levels have no coplanar floor tops", "[audit][coplanar][level]") {
     for (const char* file : {"levels/kodiak_hub.lvl", "levels/kodiak_island.lvl", "levels/kodiak_range.lvl",
-                             "levels/pois/docks.lvl", "levels/pois/relay_tower.lvl"}) {
+                             "levels/kodiak_whiteout.lvl", "levels/pois/docks.lvl", "levels/pois/relay_tower.lvl"}) {
         INFO(file);
         const LevelLoad r = loadShipped(file);
         REQUIRE(r.opened);
@@ -249,7 +249,7 @@ TEST_CASE("Level 01 has no coplanar floor tops either", "[audit][coplanar][level
 }
 
 TEST_CASE("No interior floor in a snowy level uses a snow-accumulating material", "[audit][snow][level]") {
-    for (const char* id : {"kodiak_hub", "kodiak_island"}) {
+    for (const char* id : {"kodiak_hub", "kodiak_island", "kodiak_whiteout"}) {
         INFO(id);
         const LevelLoad r = loadShipped(std::string("levels/") + id + ".lvl");
         REQUIRE(r.clean());
@@ -296,12 +296,12 @@ TEST_CASE("The interiors that were carved out are real rooms with real floors", 
 }
 
 TEST_CASE("The Kodiak level network passes the link check from every entrance", "[audit][graph]") {
-    for (const char* start : {"kodiak_hub", "kodiak_island", "kodiak_range", "level01_escape"}) {
+    for (const char* start : {"kodiak_hub", "kodiak_island", "kodiak_range", "level01_escape", "kodiak_whiteout"}) {
         INFO(start);
         const LevelGraphReport r = checkLevelGraph(kAssets, start);
         for (const std::string& p : r.problems) FAIL_CHECK(p);
         CHECK(r.ok());
-        CHECK(r.levels.size() == 4);
+        CHECK(r.levels.size() == 5);
     }
 }
 

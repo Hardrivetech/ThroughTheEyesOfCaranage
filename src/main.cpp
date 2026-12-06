@@ -343,13 +343,14 @@ int main() {
             }
             return std::format("killed {}", n);
         });
-        console.add("spawn", "spawn <melee|ranged> [count] in front of you", [&](Args a) -> CmdResult {
-            if (a.empty()) return std::unexpected("usage: spawn <melee|ranged> [count]");
+        console.add("spawn", "spawn <melee|ranged|heavy> [count] in front of you", [&](Args a) -> CmdResult {
+            if (a.empty()) return std::unexpected("usage: spawn <melee|ranged|heavy> [count]");
             const std::string k = dev::toLower(a[0]);
             EnemyType type;
             if (k == "melee")       type = EnemyType::Melee;
             else if (k == "ranged") type = EnemyType::Ranged;
-            else return std::unexpected("type must be melee or ranged");
+            else if (k == "heavy")  type = EnemyType::Heavy;
+            else return std::unexpected("type must be melee, ranged or heavy");
             const int n = a.size() > 1 ? std::clamp(dev::parseInt(a[1]).value_or(1), 1, 16) : 1;
             const float yaw = worldYaw();
             const glm::vec3 fwd{-std::sin(yaw), 0.0f, -std::cos(yaw)};
@@ -904,9 +905,7 @@ int main() {
                 if (e.melee && !e.killed && e.target >= 0 &&
                     (e.kind == HitKind::Body || e.kind == HitKind::Head) &&
                     glm::length(e.pos - player.position()) < 2.6f) {
-                    const Target* tt = combat.targetAt(static_cast<std::size_t>(e.target));
-                    if (tt && tt->alive() && (tt->hp <= 0.6f * tt->maxHp || e.damage >= 30.0f))
-                        enemies.stagger(static_cast<std::size_t>(e.target));
+                    enemies.staggerOnHit(combat, static_cast<std::size_t>(e.target), e.damage);
                 }
                 if (e.kind == HitKind::Body)  playAt3(audio::Sfx::HitBody, e.pos, 0.9f);
                 if (e.kind == HitKind::Head)  playAt3(audio::Sfx::HitHead, e.pos, 1.0f);

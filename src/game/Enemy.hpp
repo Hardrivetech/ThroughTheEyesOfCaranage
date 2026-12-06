@@ -6,6 +6,7 @@
 #include <glm/glm.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <vector>
 
@@ -27,6 +28,21 @@ inline const char* name(AiState s) {
     }
     return "?";
 }
+
+// Heavy enemy: a slow, tough ranged trooper. It reuses the ranged hitscan (range, windup,
+// fire interval, damage and spread come from EnemyConfig); only what makes it heavy lives
+// here. All values are untuned guesses.
+struct HeavyConfig {
+    float hp                = 320.0f;  // Combat::Target hit points (a Ranged enemy has 100)
+    float chaseSpeed        = 2.4f;    // m/s (Ranged/Melee: EnemyConfig::chaseSpeed)
+    float patrolSpeed       = 1.0f;
+    float turnRate          = 1.6f;    // rad/s cap on how fast it swings to face something
+    float staggerTime       = 4.0f;    // seconds a staggered Heavy can be grabbed
+    float staggerHpFraction = 0.25f;   // melee stagger once hp <= this fraction of max (others: 0.6)
+    float staggerDamage     = 60.0f;   // or one melee blow this big (others: 30)
+    float radius            = 0.55f;   // wall-collision circle
+    glm::vec3 half{0.55f, 1.05f, 0.32f};  // body box half extents
+};
 
 // All values are untuned guesses.
 struct EnemyConfig {
@@ -70,9 +86,46 @@ struct EnemyConfig {
     float throwBase     = 10.0f;
     float throwMaxDmg   = 160.0f;
     float shieldMeleeScale = 0.5f; // melee damage to the player while a shield is held
+
+    // Melee stagger rule shared by Melee and Ranged (see wantsStagger).
+    float staggerHpFraction = 0.6f;
+    float staggerDamage     = 30.0f;
+
+    HeavyConfig heavy;
 };
 
-enum class EnemyType { Melee, Ranged };
+enum class EnemyType { Melee, Ranged, Heavy };
+
+// Heavy shoots like Ranged.
+inline bool isRanged(EnemyType t) { return t == EnemyType::Ranged || t == EnemyType::Heavy; }
+
+inline const char* name(EnemyType t) {
+    switch (t) {
+        case EnemyType::Melee:  return "melee";
+        case EnemyType::Ranged: return "ranged";
+        case EnemyType::Heavy:  return "heavy";
+    }
+    return "?";
+}
+
+// Whether a melee blow of `damage` that left a target at `hp` of `maxHp` staggers it. Pure and
+// NaN-safe: a bad or zero max hp never staggers. Heavy needs a far bigger hit or far less hp.
+inline bool wantsStagger(EnemyType type, float hp, float maxHp, float damage, const EnemyConfig& c) {
+    if (!(maxHp > 0.0f) || !(hp > 0.0f)) return false;
+    const float frac = type == EnemyType::Heavy ? c.heavy.staggerHpFraction : c.staggerHpFraction;
+    const float dmg  = type == EnemyType::Heavy ? c.heavy.staggerDamage : c.staggerDamage;
+    return hp <= frac * maxHp || damage >= dmg;
+}
+
+// Turns `yaw` toward `target` by at most `maxStep` radians along the shorter way round.
+inline float turnToward(float yaw, float target, float maxStep) {
+    constexpr float kPi = 3.14159265358979f;
+    if (!std::isfinite(yaw) || !std::isfinite(target) || !(maxStep > 0.0f)) return yaw;
+    float d = std::fmod(target - yaw, 2.0f * kPi);
+    if (d > kPi)  d -= 2.0f * kPi;
+    if (d < -kPi) d += 2.0f * kPi;
+    return yaw + std::clamp(d, -maxStep, maxStep);
+}
 
 // What the enemy currently knows about the player.
 struct Perception {
@@ -104,13 +157,13 @@ struct Enemy {
 };
 
 inline float attackReach(const Enemy& e, const EnemyConfig& c) {
-    return e.type == EnemyType::Ranged ? c.rangedRange : c.attackRange;
+    return isRanged(e.type) ? c.rangedRange : c.attackRange;
 }
 inline float attackWindup(const Enemy& e, const EnemyConfig& c) {
-    return e.type == EnemyType::Ranged ? c.rangedWindup : c.attackWindup;
+    return isRanged(e.type) ? c.rangedWindup : c.attackWindup;
 }
 inline float attackCooldown(const Enemy& e, const EnemyConfig& c) {
-    return e.type == EnemyType::Ranged ? c.fireInterval : c.attackRecover;
+    return isRanged(e.type) ? c.fireInterval : c.attackRecover;
 }
 
 inline void enterState(Enemy& e, AiState s) {
@@ -247,6 +300,9 @@ public:
     // Staggers the enemy driving Combat target `targetIndex`. False if it is
     // not an enemy or is already seized.
     bool stagger(std::size_t targetIndex);
+    // Staggers the enemy driving `targetIndex` if a melee blow of `damage` just landed on it and
+    // wantsStagger() says so (Heavy needs more). False if it is not a living enemy or no stagger.
+    bool staggerOnHit(const Combat& combat, std::size_t targetIndex, float damage);
     // Nearest staggered enemy along the view ray, or -1.
     int  findStaggered(const glm::vec3& eye, const glm::vec3& forward) const;
     void grab(int enemyIndex);
@@ -272,6 +328,9 @@ private:
     // Decides whether `e` thinks this tick. Returns false while it sleeps.
     bool updateActivation(Enemy& e, Target& t, const glm::vec3& playerFeet, float dt);
     void move(Enemy& e, glm::vec2 wish, float speed, const World& world, float dt);
+    float radiusOf(const Enemy& e) const {
+        return e.type == EnemyType::Heavy ? cfg_.heavy.radius : cfg_.radius;
+    }
     void stepSeized(Enemy& e, Target& t, Combat& combat, const World& world, float dt);
 
     EnemyConfig        cfg_;

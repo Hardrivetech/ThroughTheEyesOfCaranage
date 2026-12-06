@@ -142,6 +142,8 @@ if(CARNAGE_BUILD_TESTS)
         tests/test_hud.cpp
         tests/test_vehicle.cpp
         tests/test_session_flow.cpp
+        tests/test_enemy.cpp
+        tests/test_whiteout.cpp
         src/game/World.cpp
         src/game/Movement.cpp
         src/game/Camera.cpp

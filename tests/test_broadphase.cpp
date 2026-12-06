@@ -597,13 +597,13 @@ TEST_CASE("A World that was copied or moved after its grid was built still answe
 }
 
 TEST_CASE("The shipped levels give identical answers with the broadphase", "[broadphase][shipped]") {
-    for (const char* id : {"level01_escape", "kodiak_hub", "kodiak_range", "kodiak_island"}) {
+    for (const char* id : {"level01_escape", "kodiak_hub", "kodiak_range", "kodiak_island", "kodiak_whiteout"}) {
         INFO("level " << id);
         LevelLoad load = loadLevelFile(levelPath(CARNAGE_ASSET_DIR, id));
         REQUIRE(load.clean());
         World& w = load.level.world;
         Lcg r(static_cast<std::uint32_t>(std::string(id).size()) * 31u);
-        const float extent = std::string(id) == "kodiak_island" ? 700.0f : 60.0f;   // the island is ~1 km across
+        const float extent = std::string(id) == "kodiak_island" ? 700.0f : std::string(id) == "kodiak_whiteout" ? 250.0f : 60.0f;   // the island is ~1 km across
         compareRays(w, r, 4000, extent);
         comparePoints(w, r, 3000, extent);
         compareResolve(w, r, 3000, extent);

@@ -1,0 +1,159 @@
+# Kodiak Whiteout - Operation Whiteout. A blizzard pass cut through the mountains behind the basin: one straight road
+# north between rock walls, a Syndicate roadblock across it, and a stronghold at the far end. The second real mission,
+# reached from the hub's east gate. Heavy troopers (type=heavy: slow, very tough, ranged) hold both sites.
+#
+# Layout (north is -Z; you arrive on the road at z = +60):
+#
+#    z = -390  STRONGHOLD   a walled compound open to the south: two Heavies, riflemen and grunts (sector 1, the last fight)
+#    z = -300  checkpoint, outside the compound
+#    z = -190  OLD BUNKER   (pois/old_bunker.lvl, east of the road, an optional garrison with loot)
+#    z = -175  checkpoint, past the roadblock's guards
+#    z = -150  ROADBLOCK    barriers across the road and a Heavy behind them (sector 0). The armoury hut (door 0, tile floor)
+#              west of the road opens when the roadblock falls; it holds loot
+#    z =  -90  checkpoint, before the roadblock
+#    z =  -70  FUEL DEPOT   (pois/fuel_depot.lvl, west of the road, an optional garrison with loot)
+#    z =   60  arrival, a checkpoint, a prompt; a gate back to the hub at z = 84
+#
+# Mission: break the roadblock (sector 0), then take the stronghold (sector 1). Clearing the stronghold ends the mission
+# (the single do=complete trigger). The two mission triggers come first in the file, before the POI includes, because the
+# HUD counter and the objective marker follow the first unfinished sector in file order. No guard stands behind a door, and
+# no checkpoint is behind one: a load rebuilds the level with every door shut and every enemy alive.
+#
+# Every drawn top face is at its own height: the road is 2 cm above the ground, overlays are carved, and the hut floor is
+# a tile slab (no snow indoors). tests/test_whiteout.cpp, tests/test_floors.cpp and tests/test_island.cpp-style audits fail
+# otherwise. Door and sector ids are global, so each include has its own door_offset / sector_offset and a spawn prefix.
+# Format reference: src/game/Level.hpp.
+
+level name=kodiak_whiteout next_level=kodiak_hub next_spawn=from_kodiak_whiteout transition_type=level briefing=whiteout_outro
+environment visibility=320 far=450 shadow=70 snow=1 ambience=outdoor
+
+spawn pos=0,0.02,60 yaw=0
+spawn name=from_kodiak_hub pos=0,0.02,60 yaw=0
+
+# ---- The mission, in order ----
+trigger when=sector_cleared sector=0 do=open_door door=0
+trigger when=sector_cleared sector=1 do=complete
+
+# ---- Ground: the floor of the pass (X -170..170, Z -420..90) ----
+block min=-170,-420 max=170,90 top=0 base=-3 mat=snow_packed
+# ---- The rock walls of the pass (each its own slab so no two top faces overlap) ----
+block min=-190,-420 max=-170,90 top=45 base=-3 color=0.22,0.24,0.27 mat=concrete_worn
+block min=170,-420 max=190,90 top=45 base=-3 color=0.20,0.22,0.25 mat=concrete_worn
+block min=-190,-430 max=190,-420 top=47 base=-3 color=0.20,0.22,0.25 mat=concrete_worn
+block min=-190,90 max=190,100 top=43 base=-3 color=0.22,0.24,0.27 mat=concrete_worn
+# ---- Stepped outcrops along the foot of the walls: sightline breaks and high ground ----
+block min=-170,-250 max=-130,-200 top=4 color=0.30,0.32,0.34 mat=concrete_worn
+block min=-162,-242 max=-138,-208 top=8 color=0.34,0.36,0.38 mat=concrete_worn
+block min=-154,-234 max=-146,-216 top=11 color=0.90,0.92,0.95 mat=snow_packed
+block min=130,-330 max=170,-290 top=5 color=0.30,0.32,0.34 mat=concrete_worn
+block min=138,-322 max=162,-298 top=9 color=0.34,0.36,0.38 mat=concrete_worn
+block min=146,-316 max=154,-304 top=12 color=0.90,0.92,0.95 mat=snow_packed
+block min=-170,40 max=-135,75 top=3 color=0.30,0.32,0.34 mat=concrete_worn
+block min=-163,47 max=-142,68 top=6 color=0.90,0.92,0.95 mat=snow_packed
+
+# ---- The road: the whole length of the pass, and the two spurs to the optional garrisons ----
+block min=-5,-390 max=5,85 top=0.02 mat=asphalt_wet
+block min=-40,-74 max=-5,-66 top=0.02 mat=asphalt_wet
+block min=5,-194 max=45,-186 top=0.02 mat=asphalt_wet
+
+# ---- The arrival: a prompt, a checkpoint, a pickup or two, and the gate back to the hub ----
+block min=-3.8,84 max=-3,84.6 top=4.2 color=0.3,2.4,3 mat=portal
+block min=3,84 max=3.8,84.6 top=4.2 color=0.3,2.4,3 mat=portal
+block min=-3.8,84 max=3.8,84.6 top=4.8 base=4.2 color=0.3,2.4,3 mat=portal
+light pos=0,3.5,80 color=2,9,11 radius=14
+light pos=0,7,40 color=9,8,6 radius=30
+trigger when=enter min=-3,-1,78 max=3,4,83.5 do=portal level=kodiak_hub spawn=from_kodiak_whiteout
+trigger when=enter min=-12,-1,45 max=12,4,75 do=checkpoint point=0,0.02,60
+trigger when=enter min=-12,-1,25 max=12,4,45 do=prompt time=10 text="OPERATION WHITEOUT: BREAK THE ROADBLOCK, THEN TAKE THE STRONGHOLD AT THE END OF THE PASS"
+pickup kind=pipe pos=9,0.06,40 yaw=0.3
+pickup kind=bat pos=-9,0.06,20 yaw=1.4
+pickup kind=barrel pos=12,0.45,-20
+
+# ---- Between the arrival and the roadblock: a checkpoint before the fight ----
+trigger when=enter min=-8,-1,-96 max=8,4,-86 do=checkpoint point=0,0.02,-90
+trigger when=enter min=-12,-1,-108 max=12,4,-98 do=prompt time=9 text="A HEAVY TROOPER HOLDS THE ROADBLOCK: SLOW AND TOUGH. MELEE STAGGERS IT, THEN SEIZE IT"
+
+# ---- The roadblock (sector 0): barriers, containers, a Heavy behind the centre bar ----
+block min=-14,-124 max=-6,-122.5 top=1.1 color=0.50,0.50,0.48 mat=concrete_worn
+block min=6,-124 max=14,-122.5 top=1.1 color=0.50,0.50,0.48 mat=concrete_worn
+block min=-4,-160 max=4,-158.5 top=1.1 color=0.50,0.50,0.48 mat=concrete_worn
+block min=18,-150 max=30,-145 top=2.6 color=0.55,0.18,0.12 mat=metal_rusted
+block min=-30,-116 max=-20,-111 top=2.6 color=0.12,0.30,0.45 mat=metal_rusted
+block min=-12,-142 max=-9,-140 top=1.3 color=0.45,0.34,0.22 mat=metal_rusted
+block min=9,-134 max=12,-132 top=1.3 color=0.45,0.34,0.22 mat=metal_rusted
+block min=12,-165 max=18,-163 top=0.9 mat=hazard_trim
+enemy pos=0,0.02,-152 type=heavy sector=0
+enemy pos=-16,0,-136 type=ranged sector=0
+enemy pos=16,0,-128 type=ranged sector=0
+enemy pos=8,0,-118 type=melee sector=0
+enemy pos=-10,0,-128 type=melee sector=0
+light pos=0,8,-130 color=9,8,6 radius=40
+light pos=0,6,-155 color=9,1.5,1 radius=22
+# the checkpoint after the fight is on the far side of the guards, on the open road (never behind the hut door)
+trigger when=enter min=-8,-1,-180 max=8,4,-170 do=checkpoint point=0,0.02,-175
+
+# ---- The armoury hut: a tile floor under a roof, one door (door 0) that opens when the roadblock falls. Loot inside. ----
+block min=-38,-148 max=-22,-132 top=0.15 color=0.38,0.38,0.36 mat=tile
+block min=-39,-149 max=-21,-148 top=3.6 color=0.30,0.30,0.32 mat=metal_rusted
+block min=-39,-132 max=-21,-131 top=3.6 color=0.30,0.30,0.32 mat=metal_rusted
+block min=-39,-148 max=-38,-132 top=3.6 color=0.30,0.30,0.32 mat=metal_rusted
+block min=-22,-148 max=-21,-142 top=3.6 color=0.30,0.30,0.32 mat=metal_rusted
+block min=-22,-138 max=-21,-132 top=3.6 color=0.30,0.30,0.32 mat=metal_rusted
+block min=-22,-142 max=-21,-138 top=2.6 base=0.15 mat=hazard_trim visible=0 door=0
+block min=-22,-142 max=-21,-138 top=3.6 base=2.6 color=0.30,0.30,0.32 mat=metal_rusted
+block min=-39,-149 max=-21,-131 top=4.2 base=3.6 color=0.30,0.30,0.30 mat=concrete_worn
+block min=-37,-146 max=-35,-144 top=1.1 base=0.15 color=0.25,0.25,0.28 mat=steel
+light pos=-30,3.3,-140 color=8,7,5 radius=14
+pickup kind=barrel pos=-30,0.6,-140
+pickup kind=pipe pos=-26,0.21,-136 yaw=0.5
+pickup kind=bat pos=-34,0.21,-136 yaw=1.1
+trigger when=enter min=-16,-1,-146 max=-8,4,-134 do=prompt time=8 text="THE ARMOURY HUT WEST OF THE ROAD OPENS WHEN THE ROADBLOCK FALLS"
+
+# ---- The stronghold (sector 1): a walled compound open to the south ----
+block min=-42,-392 max=-40,-330 top=6 color=0.30,0.30,0.32 mat=metal_rusted
+block min=40,-392 max=42,-330 top=6 color=0.30,0.30,0.32 mat=metal_rusted
+block min=-42,-394 max=42,-392 top=6.4 color=0.30,0.30,0.32 mat=metal_rusted
+# the transmitter mast with its beacon
+block min=-2,-364 max=2,-360 top=14 base=0 color=0.30,0.30,0.32 mat=steel
+block min=-0.5,-363 max=0.5,-361 top=18 base=14 color=3.2,0.2,0.1 mat=emissive
+block min=-3,-367 max=-2,-366 top=1.8 color=0.45,0.12,0.08 mat=hazard_trim
+block min=2,-367 max=3,-366 top=2.0 color=0.45,0.12,0.08 mat=hazard_trim
+# cover: crates and a container, a raised grate platform with a ramp up to it
+block min=-25,-350 max=-19,-346 top=1.2 color=0.45,0.34,0.22 mat=metal_rusted
+block min=19,-356 max=27,-352 top=1.6 color=0.55,0.18,0.12 mat=metal_rusted
+block min=-34,-372 max=-24,-366 top=2.6 color=0.12,0.30,0.45 mat=metal_rusted
+block min=15,-386 max=35,-370 top=2.4 mat=grate_industrial
+block min=15,-370 max=35,-362 h0=2.4 h1=0 axis=z mat=grate_industrial
+block min=-8,-340 max=-3,-338 top=0.9 mat=hazard_trim
+enemy pos=-12,0,-376 type=heavy sector=1
+enemy pos=25,2.4,-380 type=heavy sector=1
+enemy pos=-30,0,-342 type=ranged sector=1
+enemy pos=30,0,-345 type=ranged sector=1
+enemy pos=0,0.02,-385 type=ranged sector=1
+enemy pos=-8,0,-355 type=melee sector=1
+enemy pos=10,0,-358 type=melee sector=1
+light pos=0,10,-360 color=9,8,6 radius=42
+light pos=0,16,-362 color=9,1.5,1 radius=26
+light pos=0,6,-320 color=9,8,6 radius=30
+pickup kind=barrel pos=-28,0.45,-385
+pickup kind=pipe pos=-18,0.06,-380 yaw=2.2
+pickup kind=barrel pos=34,0.45,-340
+# a checkpoint before the last fight, outside the compound
+trigger when=enter min=-8,-1,-308 max=8,4,-298 do=checkpoint point=0,0.02,-303
+trigger when=enter min=-12,-1,-326 max=12,4,-312 do=prompt time=10 text="THE STRONGHOLD: TWO HEAVIES AND A GARRISON. CLEAR IT TO END THE MISSION"
+
+# ---- The optional garrisons ----
+# FUEL DEPOT: entrance faces +X (east) onto its spur road.
+include path=levels/pois/fuel_depot.lvl offset=-80,0,-70 yaw=0 prefix=fuel door_offset=10 sector_offset=2
+# OLD BUNKER: turned 180 degrees so its entrance faces -X (west), onto its spur road.
+include path=levels/pois/old_bunker.lvl offset=90,0,-190 yaw=180 prefix=bunker door_offset=20 sector_offset=3
+
+# ---- Patrols along the pass (free-roaming: no sector, they never block the objective) ----
+enemy pos=-8,0,-30 type=melee
+enemy pos=10,0,-50 type=ranged
+enemy pos=-20,0,-250 type=melee
+enemy pos=14,0,-235 type=ranged
+enemy pos=-12,0,-290 type=melee
+enemy pos=16,0,-310 type=ranged
+pickup kind=pipe pos=14,0.06,-260 yaw=2.2
+pickup kind=bat pos=-14,0.06,-210 yaw=0.8

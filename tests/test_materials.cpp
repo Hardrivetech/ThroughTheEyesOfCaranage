@@ -632,7 +632,7 @@ std::set<Material> materialsIn(const LevelData& level) {
 } // namespace
 
 TEST_CASE("The shipped open-world levels load without a single issue", "[level][material]") {
-    for (const char* id : {"kodiak_island", "kodiak_hub", "kodiak_range", "level01_escape"}) {
+    for (const char* id : {"kodiak_island", "kodiak_hub", "kodiak_range", "level01_escape", "kodiak_whiteout"}) {
         INFO(id);
         const LevelLoad r = loadShipped(id);
         REQUIRE(r.opened);

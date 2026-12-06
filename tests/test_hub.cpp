@@ -391,12 +391,12 @@ TEST_CASE("The shipped levels form one consistent, fully connected network", "[h
     for (const std::string& p : r.problems) FAIL(p);
     CHECK(r.ok());
     CHECK(std::set<std::string>(r.levels.begin(), r.levels.end()) ==
-          std::set<std::string>{"level01_escape", "kodiak_island", "kodiak_hub", "kodiak_range"});
+          std::set<std::string>{"level01_escape", "kodiak_island", "kodiak_hub", "kodiak_range", "kodiak_whiteout"});
 
     // The same network seen from the hub (every level can reach every other one).
     const LevelGraphReport fromHub = checkLevelGraph(kAssets, "kodiak_hub");
     CHECK(fromHub.ok());
-    CHECK(fromHub.levels.size() == 4);
+    CHECK(fromHub.levels.size() == 5);
 }
 
 TEST_CASE("The routes between the shipped levels land on real spawn points", "[hub][graph][routing]") {
@@ -423,13 +423,13 @@ TEST_CASE("The routes between the shipped levels land on real spawn points", "[h
     CHECK(near(landing.pos, {0.0f, 0.2f, 40.0f}));
     CHECK(landing.yaw == Approx(0.0f));
 
-    // Hub portals: three selectable destinations.
+    // Hub portals: four selectable destinations.
     std::set<std::string> missions;
     for (const LevelLink& l : levelLinks(hub.level)) {
         CHECK(l.kind == LevelLink::Kind::Portal);
         missions.insert(l.to);
     }
-    CHECK(missions == std::set<std::string>{"level01_escape", "kodiak_range", "kodiak_island"});
+    CHECK(missions == std::set<std::string>{"level01_escape", "kodiak_range", "kodiak_island", "kodiak_whiteout"});
 
     // Island <-> hub: each lands on a spawn the other really has.
     bool islandToHub = false;
@@ -458,7 +458,7 @@ TEST_CASE("The hub has the zones, doors, gates and checkpoints it promises", "[h
     CHECK(L.name == "kodiak_hub");
     CHECK(L.world.doorIds() == std::vector<int>{0, 1});
     CHECK(L.enemies.empty());     // a safe staging area
-    CHECK(L.spawns.size() == 3);
+    CHECK(L.spawns.size() == 4);
 
     int portals = 0, checkpoints = 0, prompts = 0, opens = 0;
     for (const TriggerVolume& t : L.triggers) {
@@ -467,9 +467,9 @@ TEST_CASE("The hub has the zones, doors, gates and checkpoints it promises", "[h
         prompts     += t.action == TriggerAction::Prompt;
         opens       += t.action == TriggerAction::OpenDoor;
     }
-    CHECK(portals == 3);       // Level 01, the practice range, the open island
+    CHECK(portals == 4);       // Level 01, the practice range, the open island, Operation Whiteout
     CHECK(checkpoints == 4);   // landing pad, plaza, command post, east yard
-    CHECK(prompts == 5);
+    CHECK(prompts == 6);
     CHECK(opens == 4);         // each door opens from both sides
 
     // Every door has an `enter` trigger that opens it.

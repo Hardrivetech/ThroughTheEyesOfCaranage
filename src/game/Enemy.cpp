@@ -12,6 +12,12 @@ void Enemies::add(Combat& combat, glm::vec3 feet, EnemyType type, int sector) {
     e.type   = type;
     e.sector = sector;
     e.target = combat.addTarget(Target::dummy(feet));
+    if (Target* t = combat.targetAt(e.target); t && type == EnemyType::Heavy) {
+        t->maxHp = std::max(cfg_.heavy.hp, 1.0f);
+        t->hp    = t->maxHp;
+        t->half  = cfg_.heavy.half;
+        t->center = t->prevCenter = feet + glm::vec3(0.0f, t->half.y, 0.0f);
+    }
     if (sector >= 0) {
         if (Target* t = combat.targetAt(e.target)) t->respawns = false;
     }
@@ -67,9 +73,20 @@ bool Enemies::stagger(std::size_t targetIndex) {
         e.keepAwake = act_.keepAwake;
         enterState(e, AiState::Seized);
         e.sub        = SeizeSub::Staggered;
-        e.seizeTimer = cfg_.staggerTime;
+        e.seizeTimer = e.type == EnemyType::Heavy ? cfg_.heavy.staggerTime : cfg_.staggerTime;
         e.vel        = glm::vec2(0.0f);
         return true;
+    }
+    return false;
+}
+
+bool Enemies::staggerOnHit(const Combat& combat, std::size_t targetIndex, float damage) {
+    const auto ts = combat.targets();
+    if (targetIndex >= ts.size()) return false;
+    const Target* t = &ts[targetIndex];
+    for (const Enemy& e : enemies_) {
+        if (e.target != targetIndex) continue;
+        return wantsStagger(e.type, t->hp, t->maxHp, damage, cfg_) && stagger(targetIndex);
     }
     return false;
 }
@@ -220,7 +237,7 @@ void Enemies::move(Enemy& e, glm::vec2 wish, float speed, const World& world, fl
 
     glm::vec2 p{e.pos.x + e.vel.x * dt, e.pos.z + e.vel.y * dt};
     // The target box is approximated by a circle covering its XZ extents.
-    world.resolveWalls(p, e.pos.y, cfg_.radius, cfg_.stepHeight, e.vel);
+    world.resolveWalls(p, e.pos.y, radiusOf(e), cfg_.stepHeight, e.vel);
     e.pos.x = p.x;
     e.pos.z = p.y;
 
@@ -230,7 +247,12 @@ void Enemies::move(Enemy& e, glm::vec2 wish, float speed, const World& world, fl
     } else {
         e.pos.y -= 12.0f * dt;
     }
-    if (glm::dot(e.vel, e.vel) > 0.04f) e.yaw = std::atan2(e.vel.x, e.vel.y);
+    if (glm::dot(e.vel, e.vel) > 0.04f) {
+        const float want = std::atan2(e.vel.x, e.vel.y);
+        if (e.type != EnemyType::Heavy)          e.yaw = want;
+        else if (e.state != AiState::Attack)     e.yaw = turnToward(e.yaw, want, cfg_.heavy.turnRate * dt);
+        // (an aiming Heavy turns toward the player in tick(); one turn per tick, not two)
+    }
 }
 
 void Enemies::tick(float dt, Combat& combat, const World& world,
@@ -283,7 +305,7 @@ void Enemies::tick(float dt, Combat& combat, const World& world,
         if (stepState(e, cfg_, p, dt)) {
             EnemyAttack a;
             a.from   = e.pos;
-            a.ranged = e.type == EnemyType::Ranged;
+            a.ranged = isRanged(e.type);
             if (!a.ranged) {
                 a.damage = cfg_.meleeDamage * (held_ >= 0 ? cfg_.shieldMeleeScale : 1.0f);
             } else {
@@ -344,16 +366,20 @@ void Enemies::tick(float dt, Combat& combat, const World& world,
             case AiState::Patrol: {
                 const float goalZ = e.origin.z + e.patrolDir * cfg_.patrolRadius;
                 if (std::abs(goalZ - e.pos.z) < 0.25f) e.patrolDir = -e.patrolDir;
-                move(e, {0.0f, e.patrolDir}, cfg_.patrolSpeed, world, dt);
+                move(e, {0.0f, e.patrolDir},
+                     e.type == EnemyType::Heavy ? cfg_.heavy.patrolSpeed : cfg_.patrolSpeed, world, dt);
                 break;
             }
             case AiState::Chase:
-                move(e, dirP, cfg_.chaseSpeed, world, dt);
+                move(e, dirP, e.type == EnemyType::Heavy ? cfg_.heavy.chaseSpeed : cfg_.chaseSpeed, world, dt);
                 break;
             case AiState::Seized:
                 break;  // handled above
             case AiState::Attack: {
-                if (len > 1e-3f) e.yaw = std::atan2(dirP.x, dirP.y);  // face the player
+                if (len > 1e-3f) {  // face the player (a Heavy swings round slowly)
+                    const float want = std::atan2(dirP.x, dirP.y);
+                    e.yaw = e.type == EnemyType::Heavy ? turnToward(e.yaw, want, cfg_.heavy.turnRate * dt) : want;
+                }
                 // Melee lunge: burst toward the player just before the blow
                 // lands, never closer than lungeStopDist.
                 const float windup = attackWindup(e, cfg_);
@@ -383,6 +409,7 @@ void Enemies::tick(float dt, Combat& combat, const World& world,
             case AiState::Seized: break;
         }
         if (e.type == EnemyType::Ranged) t->color = glm::mix(t->color, glm::vec3(0.6f, 0.1f, 0.7f), 0.5f);
+        if (e.type == EnemyType::Heavy)  t->color = glm::mix(t->color, glm::vec3(0.18f, 0.2f, 0.26f), 0.6f);
     }
 }
 

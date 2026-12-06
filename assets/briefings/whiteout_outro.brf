@@ -1,0 +1,9 @@
+# assets/briefings/whiteout_outro.brf
+# Played when Operation Whiteout (the blizzard pass mission) is completed, before the game returns to the hub.
+# PLACEHOLDER TEXT: the narrative owner should rewrite it. It reuses the existing images.
+
+briefing name=whiteout_outro title="OPERATION WHITEOUT // COMPLETE"
+
+beat image=briefings/kodiak_basin.png text="[THE PASS // CLEAR] The roadblock is rubble and the stronghold is silent. Snow is already covering the road." sfx=impact hold=4
+beat image=briefings/kodiak_targets.png text="[SYNDICATE HEAVIES // DOWN] They were built to hold a line. They did not expect something that does not stop." hold=4
+beat image=briefings/carnage_hud.png text="[UNIT-00 // CARNAGE] The way through the mountains is open. Back to the staging area for the next orders." hold=4

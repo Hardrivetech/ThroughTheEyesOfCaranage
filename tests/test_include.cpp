@@ -1114,5 +1114,5 @@ TEST_CASE("The full Kodiak network, including both POI files, passes the link ch
     const LevelGraphReport r = checkLevelGraph(CARNAGE_ASSET_DIR, "kodiak_island");
     for (const std::string& p : r.problems) FAIL(p);
     CHECK(r.ok());
-    CHECK(r.levels.size() == 4);
+    CHECK(r.levels.size() == 5);
 }

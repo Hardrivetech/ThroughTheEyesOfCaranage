@@ -116,10 +116,16 @@ bool parseTarget(Record& r, LevelData& level) {
 bool parseEnemy(Record& r, LevelData& level) {
     EnemySpawn e;
     e.pos = r.vec3("pos", e.pos, true);
-    if (const auto t = r.raw("type")) {
+    // `type` is the key; `kind` is accepted as an alias (pickups use `kind`). Giving both is an error.
+    const auto typeKey = r.raw("type");
+    const auto kindKey = r.raw("kind");
+    if (typeKey && kindKey) {
+        r.fail("give either 'type' or 'kind', not both");
+    } else if (const auto t = typeKey ? typeKey : kindKey) {
         if (*t == "melee")       e.type = EnemyType::Melee;
         else if (*t == "ranged") e.type = EnemyType::Ranged;
-        else                     r.fail("unknown enemy type '" + std::string(*t) + "' (melee or ranged)");
+        else if (*t == "heavy")  e.type = EnemyType::Heavy;
+        else                     r.fail("unknown enemy type '" + std::string(*t) + "' (melee, ranged or heavy)");
     } else {
         r.fail("missing 'type'");
     }

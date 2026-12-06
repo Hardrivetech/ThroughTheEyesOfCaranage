@@ -25,11 +25,12 @@
   - A Rocket Launcher with explosions.
   - Fists and picked-up melee items (pipe, bat, barrel).
   - **Dual-wield:** an optional left-hand weapon, with a modifier key for left-hand actions.
-- **Enemies:** melee (lunge) and ranged (hitscan) AI with line-of-sight, vision-cone and hearing checks.
+- **Enemies:** melee (lunge), ranged (hitscan) and **Heavy** AI with line-of-sight, vision-cone and hearing checks. The Heavy shoots like the ranged enemy but is slow, turns slowly, has over three times the hit points and is much harder to stagger (Fists do not stagger a fresh one).
 - **Seize / grab / human shield / throw:** a heavy melee hit staggers an enemy. A staggered enemy can be grabbed, used as a human shield that absorbs hitscan fire, or thrown to damage others.
 - **3-sector level flow:** corridor, arena and pit. Clearing a sector opens its door or gate, clearing the pit completes the level, and checkpoints are placed along the way.
 - **Player health:** health and armor with i-frames, plus a death and checkpoint-respawn flow.
 - **Kodiak Island:** an open 1 km x 1.4 km basin (no streaming) ringed by stepped coastal rock and a freezing sea, cut by a frozen ravine with two vehicle-wide bridges, a road network, glacial ridges and cover, and six points of interest (docks, relay tower, fuel depot, cannery, radar station, old bunker). Stepping or driving into the sea puts you back at your last checkpoint. It has a mission, **Operation Blackout**: silence the radar station, which drops the lockdown on the relay tower, then clear the tower compound. The other four sites are optional, with loot behind their doors.
+- **Operation Whiteout:** a second mission through the hub's east gate: a snowbound mountain pass, one road north between rock walls. Break the Syndicate roadblock (a Heavy trooper and its squad; clearing it opens an armoury hut with loot), then take the stronghold at the far end (two Heavies and a garrison) to finish. The fuel depot and old bunker stand beside the road as optional garrisons.
 - **Vehicles:** drive a **snowcat** (fast tracked recon, tight turns, climbs anything, turbo boost) or a **Syndicate jeep** (armoured truck, quicker on tarmac, wide turns, rams hard, slow on snow and ice) in first person. Roadkill at 10 m/s or more damages enemies in proportion to speed. Three are parked on the island.
 - **Combat HUD:** a momentum gauge that fills towards sprint and turns crimson in the speed-line tier, a `[E] SEIZE` prompt for a staggered enemy, a human-shield integrity bar with the throw prompt, fading directional damage arcs around the crosshair, and a heartbeat vignette and crosshair warning below 25 HP.
 - **Objective marker and gates:** a compass strip at the top of the screen shows a diamond and the distance in metres to the level's current objective (on the island, the radar station first, then the relay tower); it hides when you are among the guards, driving, dead or in a menu. Looking at a hub mission gate shows its level and `[CLEARED]` once you have finished that mission.
@@ -70,7 +71,7 @@ block   min=10,-100 max=14,-84 h0=3.5 h1=0 axis=z          # a ramp
 block   min=-3,-76 max=3,-75 top=4.8 visible=0 door=0      # a door
 light   pos=0,4.4,-5 color=9,7.4,5.4 radius=16
 target  pos=0,0,2 patrol=2
-enemy   pos=0,0,-6 type=melee sector=0
+enemy   pos=0,0,-6 type=melee sector=0                     # type=melee, ranged or heavy (kind= also works)
 pickup  kind=pipe pos=1.6,0.06,4 yaw=0.4
 trigger when=sector_cleared sector=0 do=open_door door=0
 trigger when=enter min=-16,-1,-92 max=16,6,-77 do=checkpoint point=0,0,-80
@@ -98,6 +99,8 @@ trigger when=enter min=-4,-1,-32 max=4,4,-26 do=prompt time=10 clear_on=wall_run
 ```text
 landing pad (south) -> plaza -> command post (north, door 0)  -> gate: Level 01 - Escape
                           \-> east yard   (east,  door 1)  -> gate: Proving Ground (practice range)
+plaza east wall                                           -> gate: Operation Whiteout
+plaza west wall                                           -> gate: Kodiak Basin (the open island)
 ```
 
 - Doors open by themselves when you walk up to them (an `enter` trigger with `do=open_door`), from either side. Each zone has a checkpoint.
@@ -174,7 +177,7 @@ Developer keys: `` ` `` (backtick) opens the console, `F3` toggles the dev menu 
 - `noclip`: fly through geometry (`Space` ascend, `Ctrl` descend, `Shift` fast)
 - `freeze`: toggle enemy AI updates
 - `stats`: render telemetry and performance readouts
-- `spawn <melee|ranged> [n]`: spawn enemies
+- `spawn <melee|ranged|heavy> [n]`: spawn enemies
 - `kill_all`: kill all active enemies
 - `tp x y z` / `tp <spawn name>`: teleport the player to coordinates or to one of the level's spawns (`tp` with a bad name lists them)
 - `open_door <id>` / `close_door <id>`: control doors and gates (an unknown id lists the level's doors)
