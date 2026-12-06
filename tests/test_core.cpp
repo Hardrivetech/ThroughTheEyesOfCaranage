@@ -772,3 +772,42 @@ TEST_CASE("pendingSectors lists the unfinished sector objectives once each, in f
     CHECK(ts.activeSector() == 1);
     CHECK(TriggerSystem{}.pendingSectors().empty());
 }
+
+// ---------------------------------------------------------------------------
+// The helicopter rotor loop (the pickup cutscene)
+// ---------------------------------------------------------------------------
+
+TEST_CASE("The rotor loop is a deterministic, exactly repeating 2 s loop at 14 beats a second", "[audio][rotor]") {
+    const std::vector<float> a = audio::synthRotorLoop(kRate), b = audio::synthRotorLoop(kRate);
+    REQUIRE(a.size() == static_cast<std::size_t>(audio::kRotorLoopSeconds * static_cast<float>(kRate)));
+    CHECK(a == b);                                       // the same samples every start-up
+    float peak = 0.0f;
+    for (const float x : a) {
+        REQUIRE(std::isfinite(x));
+        peak = std::max(peak, std::abs(x));
+    }
+    CHECK(peak == Catch::Approx(0.85f).margin(0.01f));          // normalised below 1 for gain headroom
+    CHECK(rmsOf(a, 0, a.size()) > 0.15f);                // loud enough to be a presence, not a whisper
+
+    // Every part is a whole number of hertz, so the end flows into the start with no seam: the step across
+    // the wrap is no bigger than the biggest step anywhere inside the loop.
+    float biggest = 0.0f;
+    for (std::size_t i = 1; i < a.size(); ++i) biggest = std::max(biggest, std::abs(a[i] - a[i - 1]));
+    CHECK(std::abs(a.front() - a.back()) <= biggest * 1.05f);
+
+    // One blade-pass beat is 1/14 s: the signal repeats at that lag (strong autocorrelation), and not at a quarter of it.
+    const std::size_t beat = static_cast<std::size_t>(static_cast<float>(kRate) / audio::kRotorBladePassHz + 0.5f);
+    const auto corr = [&](std::size_t lag) {
+        double dot = 0.0, e = 0.0;
+        for (std::size_t i = 0; i + lag < a.size(); ++i) { dot += static_cast<double>(a[i]) * static_cast<double>(a[i + lag]); e += static_cast<double>(a[i]) * static_cast<double>(a[i]); }
+        return dot / std::max(e, 1e-12);
+    };
+    CHECK(corr(beat) > 0.95);
+    CHECK(corr(beat / 4) < 0.6);
+}
+
+TEST_CASE("Rotor sits right after Wind in the sound list, before Count", "[audio][rotor]") {
+    // Audio.cpp keeps a name per sound in the same order as this list (the override file is assets/audio/<name>.wav).
+    CHECK(static_cast<int>(audio::Sfx::Rotor) == static_cast<int>(audio::Sfx::Wind) + 1);
+    CHECK(static_cast<int>(audio::Sfx::Rotor) + 1 == static_cast<int>(audio::Sfx::Count));
+}

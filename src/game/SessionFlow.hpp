@@ -2,6 +2,7 @@
 #include "game/Briefing.hpp"
 #include "game/Combat.hpp"
 #include "game/Enemy.hpp"
+#include "game/Extraction.hpp"
 #include "game/Interact.hpp"
 #include "game/Level.hpp"
 #include "game/Movement.hpp"
@@ -66,7 +67,7 @@ struct MenuOutcome {
 };
 
 enum class CompletionStep {
-    Waiting,    // the level is complete, still fading out
+    Waiting,    // the level is complete, the pickup cutscene is still playing
     Briefing,   // a briefing started
     NextLevel,  // the next level was loaded
     MainMenu,   // back to the main menu on a fresh first level
@@ -87,10 +88,6 @@ class GameSession {
     LevelLoad     loaded_;
 
 public:
-    // The level-complete fade: the screen darkens from kCompleteFadeStart and the flow moves on at kCompleteFadeEnd.
-    static constexpr float kCompleteFadeStart = 1.5f;
-    static constexpr float kCompleteFadeEnd   = 3.5f;
-
     explicit GameSession(SessionConfig cfg);
     GameSession(const GameSession&) = delete;
     GameSession& operator=(const GameSession&) = delete;
@@ -124,6 +121,8 @@ public:
     bool               deathHandled = false;
     bool               levelComplete = false;
     float              completeTimer = 0.0f;        // seconds since the level was completed
+    ExtractionPlayer   extraction;                  // the helicopter pickup that plays between completing a level and the briefing
+    float              viewYaw = 0.0f;              // which way the player faces (the camera yaw), set by the loop; the helicopter lands ahead of it
 
     // ---- going places ---------------------------------------------------------------------------
     // Loads level `id` fresh at its named spawn (its default if empty or unknown). False, with
@@ -209,11 +208,14 @@ public:
     // A mission gate: leave for level `target` at `spawn`. Autosaves on arrival. If the level cannot be
     // loaded, falls back to the main menu.
     PortalResult travel(const std::string& target, const std::string& spawn);
-    // The level was completed (the trigger, or the `win` command). Starts the fade.
+    // The level was completed (the trigger, or the `win` command). The pickup cutscene starts on the next
+    // updateCompletion().
     void markComplete();
-    // Advance the completion fade by `dt` while levelComplete. At the end: records the mission as
-    // finished, autosaves, then plays the briefing, loads `next_level`, or returns to the main menu.
-    CompletionStep updateCompletion(float dt);
+    // Advance the completion by `dt` while levelComplete. The first call records the mission as finished,
+    // autosaves (so quitting during the cutscene or the briefing loses nothing), leaves any vehicle and starts the
+    // helicopter pickup (see Extraction.hpp); it returns Waiting while that plays. `skip` ends it at once. When it is
+    // over: plays the briefing, loads `next_level`, or returns to the main menu.
+    CompletionStep updateCompletion(float dt, bool skip = false);
     // Starts briefing `id`. False, changing nothing, if it cannot be read or has no beats.
     bool startBriefing(const std::string& id);
     // A console preview: the same, and carry on playing afterwards.
@@ -230,6 +232,7 @@ private:
     SpawnPoint      arrival_;           // where the running level was entered
     LevelTransition afterBriefing_;     // where to go once the briefing ends
     bool            briefingResume_ = false;
+    bool            extractionStarted_ = false;
     ui::MenuContext menuInfo_;
     bool            menuInfoStale_ = true;
     unsigned        events_ = 0;

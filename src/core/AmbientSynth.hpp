@@ -18,4 +18,11 @@ std::vector<float> synthOutdoorBed(std::uint32_t rate);
 // A footstep in packed snow: a soft thud and a few fine crunches of ice grains.
 std::vector<float> synthSnowStep(std::uint32_t rate);
 
+// A helicopter's rotor: a seamless two-second loop of the blade-pass thump (14 beats a second, so 28 whole
+// beats in the loop and no seam), with a low turbine rumble and a faint whine. Every part is a whole number
+// of hertz, so the loop repeats exactly. Peaks at about 0.85. Deterministic, no noise generator.
+inline constexpr float kRotorLoopSeconds = 2.0f;
+inline constexpr float kRotorBladePassHz = 14.0f;
+std::vector<float> synthRotorLoop(std::uint32_t rate);
+
 } // namespace carnage::audio

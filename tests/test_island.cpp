@@ -903,7 +903,7 @@ TEST_CASE("The mission ends in a skippable briefing, then the hub, and the missi
         REQUIRE(s.levelComplete);
 
         CompletionStep step = CompletionStep::Waiting;
-        for (int tick = 0; tick < 400 && step == CompletionStep::Waiting; ++tick) step = s.updateCompletion(kDt);
+        for (int tick = 0; tick < 1200 && step == CompletionStep::Waiting; ++tick) step = s.updateCompletion(kDt);
         REQUIRE(step == CompletionStep::Briefing);
         CHECK(s.progress.isComplete("kodiak_island"));          // recorded before anything can go wrong
         const auto midSave = readSave(slotPath(1, cfg.saveDir));

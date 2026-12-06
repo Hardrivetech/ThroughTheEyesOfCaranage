@@ -30,7 +30,7 @@
 - **3-sector level flow:** corridor, arena and pit. Clearing a sector opens its door or gate, clearing the pit completes the level, and checkpoints are placed along the way.
 - **Player health:** health and armor with i-frames, plus a death and checkpoint-respawn flow.
 - **Kodiak Island:** an open 1 km x 1.4 km basin (no streaming) ringed by stepped coastal rock and a freezing sea, cut by a frozen ravine with two vehicle-wide bridges, a road network, glacial ridges and cover, and six points of interest (docks, relay tower, fuel depot, cannery, radar station, old bunker). Stepping or driving into the sea puts you back at your last checkpoint. It has a mission, **Operation Blackout**: silence the radar station, which drops the lockdown on the relay tower, then clear the tower compound. The other four sites are optional, with loot behind their doors.
-- **Operation Whiteout:** a second mission through the hub's east gate: a snowbound mountain pass, one road north between rock walls. Break the Syndicate roadblock (a Heavy trooper and its squad; clearing it opens an armoury hut with loot), then take the stronghold at the far end (two Heavies and a garrison) to finish. The fuel depot and old bunker stand beside the road as optional garrisons.
+- **Operation Whiteout:** a second mission through a door in the HQ briefing hall: a snowbound mountain pass, one road north between rock walls. Break the Syndicate roadblock (a Heavy trooper and its squad; clearing it opens an armoury hut with loot), then take the stronghold at the far end (two Heavies and a garrison) to finish. The fuel depot and old bunker stand beside the road as optional garrisons.
 - **Vehicles:** drive a **snowcat** (fast tracked recon, tight turns, climbs anything, turbo boost) or a **Syndicate jeep** (armoured truck, quicker on tarmac, wide turns, rams hard, slow on snow and ice) in first person. Roadkill at 10 m/s or more damages enemies in proportion to speed. Three are parked on the island.
 - **Combat HUD:** a momentum gauge that fills towards sprint and turns crimson in the speed-line tier, a `[E] SEIZE` prompt for a staggered enemy, a human-shield integrity bar with the throw prompt, fading directional damage arcs around the crosshair, and a heartbeat vignette and crosshair warning below 25 HP.
 - **Objective marker and gates:** a compass strip at the top of the screen shows a diamond and the distance in metres to the level's current objective (on the island, the radar station first, then the relay tower); it hides when you are among the guards, driving, dead or in a menu. Looking at a hub mission gate shows its level and `[CLEARED]` once you have finished that mission.
@@ -88,24 +88,25 @@ trigger when=enter min=-4,-1,-32 max=4,4,-26 do=prompt time=10 clear_on=wall_run
 
 **Spawn points and portals:** a `spawn` without a name is the level's default start. Named spawns (`name=from_level01_escape`) are the places other levels send you to, and `yaw=` is the facing in degrees (0 faces north, -Z; 90 faces -X). A `do=portal level=<id> [spawn=<name>]` trigger loads another level when the player walks into its volume, arriving at that spawn. Entering a level always resets your checkpoint to the arrival point, so a checkpoint never carries over between levels.
 
-**Level transitions:** put `next_level=<id>` (and optionally `next_spawn=<name>`) on the `level` record to continue into `assets/levels/<id>.lvl` when the level is completed (by clearing its `complete` sector or the `win` console command). Without it the game returns to the main menu. If the next level can't be loaded the game logs an error and falls back to the menu. Add `briefing=<id>` to play a briefing (below) first.
+**Level transitions:** put `next_level=<id>` (and optionally `next_spawn=<name>`) on the `level` record to continue into `assets/levels/<id>.lvl` when the level is completed (by clearing its `complete` sector or the `win` console command). Without it the game returns to the main menu. If the next level can't be loaded the game logs an error and falls back to the menu. Add `briefing=<id>` to play a briefing (below) first. Completing a level first plays the helicopter pickup cutscene (see the HQ section), then the briefing, then the next level.
 
 ---
 
-## Kodiak Island hub
+## Kodiak HQ (the mission briefing headquarters)
 
-`assets/levels/kodiak_hub.lvl` is the staging area between missions: one open outdoor level split into zones, with no streaming.
+`assets/levels/kodiak_hub.lvl` (the level id is still `kodiak_hub`) is Operations Manager Maya Vance's HQ, the hub between missions: one level with an outdoor half and an indoor half, and no streaming.
 
 ```text
-landing pad (south) -> plaza -> command post (north, door 0)  -> gate: Level 01 - Escape
-                          \-> east yard   (east,  door 1)  -> gate: Proving Ground (practice range)
-plaza east wall                                           -> gate: Operation Whiteout
-plaza west wall                                           -> gate: Kodiak Basin (the open island)
+OUTDOOR  helipad (south) -> courtyard (a small training course) -> training yard (east, door 1) -> gate: Proving Ground (practice range)
+INDOOR   briefing hall (north, door 0): the mission table, and three mission doors on the back wall:
+           Level 01 - Escape  |  Operation Blackout (the open island)  |  Operation Whiteout (the mountain pass)
 ```
 
 - Doors open by themselves when you walk up to them (an `enter` trigger with `do=open_door`), from either side. Each zone has a checkpoint.
 - The glowing gates are portals. `kodiak_range.lvl` is a small practice level (targets, enemies, pickups, cover) with a gate back to the hub.
-- The flow: new game -> Level 01 -> its briefing -> the hub (arriving on the landing pad) -> pick a gate. Quitting to the main menu always makes New Game start Level 01 again; Continue and Select Level use the save.
+- The flow: new game -> Level 01 -> **helicopter pickup** -> its briefing -> the HQ helipad -> walk into the briefing hall and pick a mission door. Every mission ends the same way. Quitting to the main menu always makes New Game start Level 01 again; Continue and Select Level use the save.
+- **The pickup cutscene.** When a mission is completed the screen no longer just fades to black: Vance flies in by helicopter, lands in front of you, slides the door open and takes you to HQ (about 15 seconds, subtitled, with a rotor sound; `Esc`, `Space` or `Enter` skips it). The helicopter and Vance are drawn from boxes and the camera is scripted (`src/game/Extraction.hpp`); the mission is recorded and autosaved the moment it starts. It lands 14 m ahead of wherever you were standing, so an indoor level shows it through the walls (there is no per-level pickup point yet).
+- Missions end at the `helipad` spawn: set `next_level=kodiak_hub next_spawn=helipad` on a mission's `level` record.
 - At startup the game checks the whole network (every portal and `next_level` target exists, every arrival spawn exists, every briefing loads, every level has a way back) and logs anything broken.
 
 ---
@@ -182,7 +183,7 @@ Developer keys: `` ` `` (backtick) opens the console, `F3` toggles the dev menu 
 - `tp x y z` / `tp <spawn name>`: teleport the player to coordinates or to one of the level's spawns (`tp` with a bad name lists them)
 - `open_door <id>` / `close_door <id>`: control doors and gates (an unknown id lists the level's doors)
 - `timescale <val>`: scale simulation speed
-- `win`: trigger level completion (Level 01 then plays its briefing and moves on to the hub)
+- `win`: trigger level completion (the helicopter pickup, then the level's briefing, then the HQ helipad)
 - `level <id> [spawn]`: jump to a level, e.g. `level kodiak_hub`, `level kodiak_range from_kodiak_hub`
 - `briefing <id>`: preview a briefing from `assets/briefings/`
 - `save [slot]` / `load [slot]`: write or load a save (slots 1-9, default 1). `load` rebuilds the saved level at its checkpoint

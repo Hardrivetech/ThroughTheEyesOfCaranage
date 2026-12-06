@@ -78,6 +78,29 @@ float gull(float u, float dur) {
 
 } // namespace
 
+std::vector<float> synthRotorLoop(std::uint32_t rateHz) {
+    const float rate = static_cast<float>(rateHz);
+    const std::size_t n = static_cast<std::size_t>(kRotorLoopSeconds * rate);
+    std::vector<float> out(n, 0.0f);
+    for (std::size_t i = 0; i < n; ++i) {
+        const float t = static_cast<float>(i) / rate;
+        // The thump: the harmonics of the blade-pass rate with a pulse-like spectrum (a sharp slap every beat).
+        float thump = 0.0f;
+        for (int k = 1; k <= 14; ++k)
+            thump += std::sin(kTwoPi * kRotorBladePassHz * static_cast<float>(k) * t + 0.4f * static_cast<float>(k)) /
+                     std::pow(static_cast<float>(k), 0.85f);
+        const float beat = 0.5f + 0.5f * std::sin(kTwoPi * kRotorBladePassHz * t);          // swells with each blade
+        const float rumble = 0.55f * std::sin(kTwoPi * 28.0f * t) + 0.35f * std::sin(kTwoPi * 42.0f * t + 1.0f);
+        const float whine  = 0.05f * std::sin(kTwoPi * 1120.0f * t) * (0.6f + 0.4f * beat);
+        out[i] = thump * 0.16f * (0.5f + 0.5f * beat) + rumble * 0.20f + whine;
+    }
+    float peak = 0.0f;
+    for (const float v : out) peak = std::max(peak, std::abs(v));
+    if (peak > 0.0f)
+        for (float& v : out) v *= 0.85f / peak;
+    return out;
+}
+
 std::vector<float> synthOutdoorBed(std::uint32_t rateHz) {
     const float rate = static_cast<float>(rateHz);
     const float loop = kOutdoorLoopSeconds;

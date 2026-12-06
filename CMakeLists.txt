@@ -64,6 +64,7 @@ add_executable(Carnage
     src/game/Vehicle.cpp
     src/game/SessionFlow.cpp
     src/game/Enemy.cpp
+    src/game/Extraction.cpp
     src/ui/Text.cpp
     src/ui/Menu.cpp
     src/gfx/Assets.cpp
@@ -144,6 +145,7 @@ if(CARNAGE_BUILD_TESTS)
         tests/test_session_flow.cpp
         tests/test_enemy.cpp
         tests/test_whiteout.cpp
+        tests/test_extraction.cpp
         src/game/World.cpp
         src/game/Movement.cpp
         src/game/Camera.cpp
@@ -162,6 +164,7 @@ if(CARNAGE_BUILD_TESTS)
         src/game/Hud.cpp
         src/game/Effects.cpp
         src/game/Enemy.cpp
+        src/game/Extraction.cpp
         src/core/Log.cpp
         src/core/AmbientSynth.cpp
         src/gfx/ProcTextures.cpp

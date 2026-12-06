@@ -14,6 +14,7 @@
 #include "game/Combat.hpp"
 #include "game/Blind.hpp"
 #include "game/Effects.hpp"
+#include "game/Extraction.hpp"
 #include "game/Enemy.hpp"
 #include "game/Footsteps.hpp"
 #include "game/Hud.hpp"
@@ -32,6 +33,7 @@
 #include "game/Viewmodel.hpp"
 #include "game/Weapons.hpp"
 #include "ui/Menu.hpp"
+#include "ui/Text.hpp"
 #include "game/World.hpp"
 #include "gfx/Humanoid.hpp"
 #include "dev/Console.hpp"
@@ -125,9 +127,7 @@ int main() {
     BriefingPlayer&           briefing = session.briefing;   // lore screen between levels; the sim is frozen while active
     bool&                     deathHandled = session.deathHandled;
     bool&                     levelComplete = session.levelComplete;
-    float&                    completeTimer = session.completeTimer;  // seconds since the level was completed
     const std::string&        currentLevelId = session.levelId();
-    constexpr float kCompleteFadeStart = GameSession::kCompleteFadeStart, kCompleteFadeEnd = GameSession::kCompleteFadeEnd;
 
     // Props: render-only meshes sitting on the collision-only pillar blocks.
     const auto buildProps = [&] {
@@ -504,7 +504,7 @@ int main() {
         // Once per frame: events, then mouse look at render rate.
         [&] {
             renderer::pollEvents();
-            if (!menu.active() && !briefing.active() && !health.dead && !dev.consoleOpen && !dev.menuOpen) {
+            if (!menu.active() && !briefing.active() && !session.extraction.active() && !health.dead && !dev.consoleOpen && !dev.menuOpen) {
                 glm::vec2 d = input::consumeMouseDelta() * menu.settings().sensitivity;
                 if (menu.settings().invertY) d.y = -d.y;
                 camera.look(d);
@@ -575,6 +575,31 @@ int main() {
                 if (be.ended) {
                     renderer::clearBriefingImage();
                     if (session.finishBriefing() == BriefingEnded::MainMenu) {
+                        menu.showMain();
+                        input::setCursorCaptured(false);
+                    }
+                    applySession();
+                }
+                input::endTick();
+                ++ticks;
+                return;
+            }
+
+            // Once the level is complete the helicopter pickup owns the tick (ahead of the menu, so ESC skips it
+            // instead of opening the pause menu). The simulation is frozen; real time, not the dev time scale. The
+            // session then goes where the level says: a briefing, straight into the next level, or (the default,
+            // or if that fails) back to the main menu.
+            if (levelComplete) {
+                session.viewYaw = worldYaw();
+                const bool skip = input::pressed(GLFW_KEY_ESCAPE) || input::pressed(GLFW_KEY_SPACE) ||
+                                  input::pressed(GLFW_KEY_ENTER) || input::pressed(GLFW_KEY_KP_ENTER);
+                const CompletionStep step = session.updateCompletion(static_cast<float>(dt), skip);
+                if (step == CompletionStep::Waiting) {
+                    audio::setRotorLevel(session.extraction.frame(1.0f).rotorLoudness);
+                } else {
+                    audio::setRotorLevel(0.0f);
+                    if (step == CompletionStep::Briefing) renderer::clearBriefingImage();
+                    if (step == CompletionStep::MainMenu) {
                         menu.showMain();
                         input::setCursorCaptured(false);
                     }
@@ -982,22 +1007,6 @@ int main() {
                 ++ticks;
                 return;
             }
-            if (levelComplete) {
-                // Fade out, then the session goes where the level says: a briefing, straight into the
-                // next level, or (the default, or if that fails) back to the main menu.
-                const CompletionStep step = session.updateCompletion(fdt);
-                if (step != CompletionStep::Waiting) {
-                    if (step == CompletionStep::Briefing) renderer::clearBriefingImage();
-                    if (step == CompletionStep::MainMenu) {
-                        menu.showMain();
-                        input::setCursorCaptured(false);
-                    }
-                    applySession();
-                    input::endTick();
-                    ++ticks;
-                    return;
-                }
-            }
             effects.update(fdt, world);
             hud.update(fdt);
 
@@ -1080,6 +1089,63 @@ int main() {
                 buildBriefingOverlay(briefing, renderer::aspect(), overlay);
                 if (dev.consoleOpen)
                     dev::drawConsole(console, renderer::aspect(), std::fmod(std::chrono::duration<float>(Clock::now() - startTime).count(), 1.0f) < 0.5f, overlay);
+                renderer::drawOverlay(overlay);
+                renderer::endFrame();
+                ++frames;
+                return;
+            }
+            if (session.extraction.active()) {
+                // The helicopter pickup: a scripted camera over the level, the helicopter and Vance drawn as boxes,
+                // cinema bars, subtitles and the fade (see game/Extraction.hpp).
+                const ExtractionFrame ef = session.extraction.frame(static_cast<float>(alpha));
+                const Environment env = sanitized(level.environment);
+                renderer::SceneParams sp;
+                sp.view                = glm::lookAt(ef.eye, ef.target, glm::vec3(0.0f, 1.0f, 0.0f));
+                sp.projection          = perspectiveReverseZ(glm::radians(ef.fovDegrees), renderer::aspect(), 0.1f, env.farPlane);
+                sp.viewmodelProjection = perspectiveReverseZ(glm::radians(65.0f), renderer::aspect(), 0.01f, 10.0f);
+                sp.time = std::chrono::duration<float>(Clock::now() - startTime).count();
+                sp.env  = level.environment;
+                boxes.clear();
+                appendExtractionBoxes(ef, boxes);
+                for (const Block& b : world.blocks()) {   // closed doors are boxes too
+                    if (b.door < 0 || !b.enabled) continue;
+                    const float top = b.topHeight();
+                    boxes.push_back({{(b.min.x + b.max.x) * 0.5f, (top + b.base) * 0.5f, (b.min.y + b.max.y) * 0.5f},
+                                     {(b.max.x - b.min.x) * 0.5f, (top - b.base) * 0.5f, (b.max.y - b.min.y) * 0.5f},
+                                     glm::mat3(1.0f), b.color, false, b.material});
+                }
+                lights.clear();
+                lights.push_back({ef.lightPos, glm::vec3(6.0f, 6.0f, 5.5f) * ef.lightPower, 30.0f});
+                {
+                    const auto wl = world.lights();
+                    (void)selectLights(wl, ef.eye, 3, 40.0f, lightPick);
+                    for (const std::size_t i : lightPick) lights.push_back({wl[i].pos, wl[i].color, wl[i].radius});
+                }
+                sp.lights = lights;
+                renderer::renderScene(sp, boxes, std::span<const DrawBox>{});
+
+                overlay.clear();
+                const float asp = renderer::aspect();
+                const float bar = 0.16f * ef.letterbox;   // cinema bars, in NDC-y
+                if (bar > 0.0f) {
+                    overlay.push_back({{-1.0f, 1.0f - bar}, {1.0f, 1.0f}, {0.0f, 0.0f, 0.0f, 1.0f}});
+                    overlay.push_back({{-1.0f, -1.0f}, {1.0f, -1.0f + bar}, {0.0f, 0.0f, 0.0f, 1.0f}});
+                }
+                if (ef.subtitle >= 0 && ef.subtitleAlpha > 0.0f) {
+                    const std::string_view line = extractionLines()[static_cast<std::size_t>(ef.subtitle)].text;
+                    const float px = std::min(0.0075f, 1.76f * asp / (6.0f * static_cast<float>(line.size())));
+                    const float w  = ui::textWidth(line, px, asp);
+                    const glm::vec2 at{-0.5f * w, -1.0f + bar + 0.07f + 7.0f * px};
+                    overlay.push_back({{at.x - 0.03f, at.y - 7.0f * px - 0.02f}, {at.x + w + 0.03f, at.y + 0.02f}, {0.0f, 0.0f, 0.0f, 0.55f * ef.subtitleAlpha}});
+                    ui::drawText(overlay, line, {at.x + 0.0015f / asp, at.y - 0.0015f}, px, asp, {0.0f, 0.0f, 0.0f, 0.6f * ef.subtitleAlpha});
+                    ui::drawText(overlay, line, at, px, asp, {0.95f, 0.93f, 0.88f, 0.95f * ef.subtitleAlpha});
+                }
+                {
+                    constexpr std::string_view kHint = "SPACE / ESC: SKIP";
+                    const float px = 0.0042f;
+                    ui::drawText(overlay, kHint, {0.97f - ui::textWidth(kHint, px, asp), -0.97f + bar + 0.05f}, px, asp, {0.9f, 0.9f, 0.9f, 0.55f});
+                }
+                if (ef.fade > 0.0f) overlay.push_back({{-1.0f, -1.0f}, {1.0f, 1.0f}, {0.0f, 0.0f, 0.0f, ef.fade}});
                 renderer::drawOverlay(overlay);
                 renderer::endFrame();
                 ++frames;
@@ -1251,11 +1317,6 @@ int main() {
                             health.dead, renderer::aspect(), overlay);
             }
             menu.draw(overlay);
-            if (levelComplete && !menu.active()) {
-                const float f = std::clamp((completeTimer - kCompleteFadeStart) /
-                                           (kCompleteFadeEnd - kCompleteFadeStart), 0.0f, 1.0f);
-                if (f > 0.0f) overlay.push_back({{-1.0f, -1.0f}, {1.0f, 1.0f}, {0.0f, 0.0f, 0.0f, f}});
-            }
             if (dev.menuOpen)
                 dev::drawMenu(dev, input::cursorNdc(), renderer::aspect(), overlay);
             if (!menu.active() || dev.consoleOpen || dev.menuOpen)

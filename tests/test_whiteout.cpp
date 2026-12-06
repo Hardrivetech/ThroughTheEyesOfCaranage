@@ -495,7 +495,7 @@ TEST_CASE("The pass ends in a skippable briefing, then the hub, and the mission 
         REQUIRE(s.levelComplete);
 
         CompletionStep step = CompletionStep::Waiting;
-        for (int tick = 0; tick < 400 && step == CompletionStep::Waiting; ++tick) step = s.updateCompletion(kDt);
+        for (int tick = 0; tick < 1200 && step == CompletionStep::Waiting; ++tick) step = s.updateCompletion(kDt);
         REQUIRE(step == CompletionStep::Briefing);
         CHECK(s.progress.isComplete("kodiak_whiteout"));        // recorded before anything can go wrong
         const auto mid = readSave(slotPath(1, cfg.saveDir));
@@ -554,7 +554,7 @@ TEST_CASE("A broken briefing or a missing file leaves the pass completion on the
     pump(s);
     REQUIRE(s.levelComplete);
     CompletionStep step = CompletionStep::Waiting;
-    for (int tick = 0; tick < 400 && step == CompletionStep::Waiting; ++tick) step = s.updateCompletion(kDt);
+    for (int tick = 0; tick < 1200 && step == CompletionStep::Waiting; ++tick) step = s.updateCompletion(kDt);
     REQUIRE(step == CompletionStep::Briefing);
     // Skipped at the very first frame: it still lands in the hub.
     BriefingInput in;

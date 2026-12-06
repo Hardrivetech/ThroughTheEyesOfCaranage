@@ -60,6 +60,8 @@ void GameSession::rebuild() {
     checkpoint.arrive(arrival_);
     deathHandled = levelComplete = false;
     completeTimer = 0.0f;
+    extraction.stop();
+    extractionStarted_ = false;
     combat.clear();
     spawnTargets(lv, combat);
     enemies.clear();
@@ -356,17 +358,34 @@ void GameSession::markComplete() {
     levelComplete = true;
 }
 
-CompletionStep GameSession::updateCompletion(float dt) {
+CompletionStep GameSession::updateCompletion(float dt, bool skip) {
     if (!levelComplete) return CompletionStep::Waiting;
     completeTimer += dt;
-    if (completeTimer < kCompleteFadeEnd) return CompletionStep::Waiting;
+
+    if (!extractionStarted_) {
+        extractionStarted_ = true;
+        // Record the mission as finished before anything else can go wrong. Until the next level is
+        // entered (below, or after its briefing) the save still points at this level's last checkpoint,
+        // so quitting during the cutscene or a briefing loses nothing.
+        progress.complete(levelId_);
+        (void)writeSlot(cfg_.autosaveSlot);
+
+        (void)leaveVehicle(false);   // the helicopter picks up a player on foot
+        ExtractionSetup setup;
+        setup.playerFeet = player.position();
+        setup.eyeHeight  = player.eyePosition(1.0f).y - player.position().y;
+        setup.yaw        = viewYaw;
+        const glm::vec3 landing = player.position() - glm::vec3(std::sin(viewYaw), 0.0f, std::cos(viewYaw)) * kExtractionLandDistance;
+        const auto ground = world().ground({landing.x, landing.z}, player.position().y + 2.0f);
+        setup.landingY = ground ? ground->height : player.position().y;
+        extraction.start(setup);
+    }
+    if (extraction.active()) {
+        (void)extraction.update(dt, skip);
+        if (extraction.active()) return CompletionStep::Waiting;
+    }
 
     const LevelTransition next = completionTransition(level());
-    // Record the mission as finished before anything else can go wrong. Until the next level is
-    // entered (below, or after its briefing) the save still points at this level's last checkpoint,
-    // so quitting during a briefing loses nothing.
-    progress.complete(levelId_);
-    (void)writeSlot(cfg_.autosaveSlot);
 
     if (!next.briefing.empty()) {
         afterBriefing_ = next;

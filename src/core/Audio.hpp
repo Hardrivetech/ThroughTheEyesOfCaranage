@@ -17,6 +17,7 @@ enum class Sfx {
     UiHover, UiClick,
     Hum,   // looping indoor ambience (a dark, dripping building), started by init()
     Wind,  // looping outdoor ambience (wind, surf, gulls, sea ice), started by init()
+    Rotor, // looping helicopter rotor, silent until setRotorLevel() raises it (the pickup cutscene)
     Count
 };
 
@@ -45,6 +46,10 @@ void setMenuMusic(bool on);
 // Which ambience bed is heard: indoor (Hum) or outdoor (Wind). The two cross-fade over about two seconds, so
 // walking through a level change or a menu never cuts. The level's `environment ambience=` sets it.
 void setAmbience(Ambience a);
+
+// How loud the helicopter rotor is, 0 (silent, the default) to 1. It eases to the new level over about a
+// quarter of a second. Out-of-range and NaN values are clamped (NaN is silent).
+void setRotorLevel(float level);
 
 void  setMasterVolume(float v);  // 0..1
 void  setMusicVolume(float v);   // 0..1, menu track only

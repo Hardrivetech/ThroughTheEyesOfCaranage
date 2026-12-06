@@ -649,7 +649,7 @@ TEST_CASE("a portal autosaves on arrival, and an unknown spawn is not fatal", "[
     CHECK(near(s.player.position(), {0.0f, 0.0f, 10.0f}));   // the default spawn
 }
 
-TEST_CASE("completing a level records the mission, autosaves, and moves on after the fade", "[session][save]") {
+TEST_CASE("completing a level records the mission, autosaves, plays the pickup cutscene and moves on", "[session][save]") {
     Sandbox sb("auto_complete");
     GameSession s{sb.config()};
     started(s);
@@ -657,15 +657,15 @@ TEST_CASE("completing a level records the mission, autosaves, and moves on after
     CHECK(s.completeTimer == 0.0f);
 
     s.markComplete();
-    s.markComplete();                                  // asking twice does not restart the fade
+    s.markComplete();                                  // asking twice does not restart it
     int waiting = 0;
     CompletionStep step = CompletionStep::Waiting;
-    while (step == CompletionStep::Waiting && waiting < 1000) {
+    while (step == CompletionStep::Waiting && waiting < 2000) {
         step = s.updateCompletion(kDt);
         if (step == CompletionStep::Waiting) ++waiting;
     }
-    CHECK(waiting >= 205);                             // the fade runs its full 3.5 s (about 210 ticks)
-    CHECK(waiting <= 212);
+    CHECK(waiting >= 895);                             // the helicopter pickup runs its full 15 s (900 ticks)
+    CHECK(waiting <= 902);
     REQUIRE(step == CompletionStep::NextLevel);
     CHECK(s.levelId() == kHub);
     CHECK(near(s.player.position(), {5.0f, 0.0f, 40.0f}));     // next_spawn
@@ -676,6 +676,22 @@ TEST_CASE("completing a level records the mission, autosaves, and moves on after
     CHECK(d.completedLevels == std::vector<std::string>{kFirst});
 }
 
+TEST_CASE("completing a level while driving puts the player on foot for the helicopter pickup", "[session][extraction]") {
+    Sandbox sb("complete_driving");
+    GameSession s{sb.config()};
+    started(s);
+    driveAround(s);
+    REQUIRE(s.vehicles.driving());
+    s.markComplete();
+    CHECK(s.updateCompletion(kDt) == CompletionStep::Waiting);
+    CHECK_FALSE(s.vehicles.driving());                 // the helicopter picks up a player on foot
+    CHECK(s.extraction.active());
+    CHECK(s.extraction.setup().playerFeet.y == Approx(s.player.position().y).margin(0.01f));
+    CHECK(s.progress.isComplete(kFirst));
+    const SaveData d = sb.read();
+    CHECK(d.completedLevels == std::vector<std::string>{kFirst});   // a save taken now is the same as on foot
+}
+
 TEST_CASE("a briefing plays first; quitting during it loses nothing; it ends in the next level", "[session][briefing]") {
     Sandbox sb("brief");
     sb.level(kFirst, "level name=first next_level=kodiak_hub transition_type=level briefing=intro\n"
@@ -684,8 +700,7 @@ TEST_CASE("a briefing plays first; quitting during it loses nothing; it ends in 
     GameSession s{sb.config()};
     started(s);
     s.markComplete();
-    s.completeTimer = GameSession::kCompleteFadeEnd;
-    REQUIRE(s.updateCompletion(kDt) == CompletionStep::Briefing);
+        REQUIRE(s.updateCompletion(kDt, true) == CompletionStep::Briefing);
     CHECK(s.briefing.active());
     CHECK(s.levelId() == kFirst);                      // still here while it plays
     // The save already says this mission is done, and still points at this level's checkpoint.
@@ -706,8 +721,7 @@ TEST_CASE("a briefing that cannot be played is skipped", "[session][briefing]") 
     started(s);
     LogCapture log;
     s.markComplete();
-    s.completeTimer = GameSession::kCompleteFadeEnd;
-    CHECK(s.updateCompletion(kDt) == CompletionStep::NextLevel);
+        CHECK(s.updateCompletion(kDt, true) == CompletionStep::NextLevel);
     CHECK(s.levelId() == kHub);
     CHECK_FALSE(s.briefing.active());
     CHECK(log.warned("briefing 'missing'"));
@@ -738,8 +752,7 @@ TEST_CASE("a briefing preview resumes play and changes nothing else", "[session]
                      "spawn pos=0,0,10\nblock min=-60,-60 max=60,60 top=0\n");
     REQUIRE(s.switchLevel(kFirst));
     s.markComplete();
-    s.completeTimer = GameSession::kCompleteFadeEnd;
-    REQUIRE(s.updateCompletion(kDt) == CompletionStep::Briefing);
+        REQUIRE(s.updateCompletion(kDt, true) == CompletionStep::Briefing);
     CHECK(s.finishBriefing() == BriefingEnded::NextLevel);
 }
 
@@ -781,9 +794,7 @@ TEST_CASE("a missing next_level falls back to the main menu, after recording the
     driveAround(s);
     LogCapture log;
     s.markComplete();
-    s.completeTimer = GameSession::kCompleteFadeEnd;
-
-    CHECK(s.updateCompletion(kDt) == CompletionStep::MainMenu);
+        CHECK(s.updateCompletion(kDt, true) == CompletionStep::MainMenu);
     CHECK(log.has(log::Level::Error, "level_that_is_gone"));
     CHECK(s.progress.isComplete(kFirst));              // finishing the mission still counts
     CHECK(sb.read().completedLevels == std::vector<std::string>{kFirst});
@@ -799,8 +810,7 @@ TEST_CASE("a level with no next_level returns to the main menu when completed", 
     GameSession s{sb.config()};
     started(s);
     s.markComplete();
-    s.completeTimer = GameSession::kCompleteFadeEnd;
-    CHECK(s.updateCompletion(kDt) == CompletionStep::MainMenu);
+        CHECK(s.updateCompletion(kDt, true) == CompletionStep::MainMenu);
     expectFreshFirstLevel(s);
 }
 
@@ -812,8 +822,7 @@ TEST_CASE("a briefing whose destination is gone ends in the main menu", "[sessio
     GameSession s{sb.config()};
     started(s);
     s.markComplete();
-    s.completeTimer = GameSession::kCompleteFadeEnd;
-    REQUIRE(s.updateCompletion(kDt) == CompletionStep::Briefing);
+        REQUIRE(s.updateCompletion(kDt, true) == CompletionStep::Briefing);
     CHECK(s.finishBriefing() == BriefingEnded::MainMenu);
     CHECK_FALSE(s.briefing.active());
     expectFreshFirstLevel(s);
@@ -1062,8 +1071,7 @@ TEST_CASE("a mission finished in a session shows as cleared at once and after Co
     GameSession s{sb.config()};                        // the first level completes into the hub
     started(s);
     s.markComplete();
-    s.completeTimer = GameSession::kCompleteFadeEnd;
-    REQUIRE(s.updateCompletion(kDt) == CompletionStep::NextLevel);
+        REQUIRE(s.updateCompletion(kDt, true) == CompletionStep::NextLevel);
     REQUIRE(s.levelId() == kHub);
     CHECK(s.gateInView(kEye, kFacing).cleared);        // level01_escape was just finished
 
