@@ -450,6 +450,8 @@ void setLighting(const gfx::Shader& sh, const glm::vec3& eye, const SunShadow& s
     sh.set("uSunDir", kSunDir);
     sh.set("uSunColor", kSunColor);
     sh.set("uHaze", env.haze);
+    sh.set("uSkyHorizon", glm::vec3(env.fog.r, env.fog.g, env.fog.b));
+    sh.set("uSkyZenith", glm::vec3(env.zenith().r, env.zenith().g, env.zenith().b));
     sh.set("uLightViewProj", sun.viewProj);
     sh.set("uShadowMap", 5);
     sh.set("uShadowTexel", sun.texel);
@@ -704,6 +706,8 @@ void renderScene(const SceneParams& p, std::span<const DrawBox> boxes,
     g_sky.set("uInvViewProj", glm::inverse(viewProj));
     g_sky.set("uEye", eye);
     g_sky.set("uSunDir", kSunDir);
+    g_sky.set("uSkyHorizon", glm::vec3(env.fog.r, env.fog.g, env.fog.b));
+    g_sky.set("uSkyZenith", glm::vec3(env.zenith().r, env.zenith().g, env.zenith().b));
     glBindVertexArray(g_emptyVao);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     glBindVertexArray(0);

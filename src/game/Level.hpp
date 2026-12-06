@@ -28,6 +28,7 @@ namespace carnage {
 //   level   name=<id> [next_level=<id> [next_spawn=<name>]] [transition_type=menu|level] [briefing=<id>]
 //   spawn   pos=x,y,z [yaw=<degrees>] [name=<id>]
 //   environment [visibility=<m>] [far=<m>] [shadow=<m>] [snow=0..1] [ambience=indoor|outdoor]
+//               [fog=r,g,b]   the horizon / distance-haze colour, each 0..1 (default 0.62,0.42,0.34, the dusty tan)
 //   include path=levels/pois/<file>.lvl [offset=x,y,z] [yaw=0|90|180|270] [prefix=<id>]
 //           [door_offset=<n>] [sector_offset=<n>]
 //   block   min=x,z max=x,z (top=h | h0=h h1=h axis=x|z)

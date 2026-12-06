@@ -208,10 +208,56 @@ TEST_CASE("The pass has no coplanar top faces and no snowy interior", "[whiteout
     int tile = 0, road = 0;
     for (const Block& b : blocks) {
         if (b.material == Material::Tile && b.visible && b.min.x > -40.0f && b.max.x < -20.0f && b.min.y > -150.0f && b.max.y < -130.0f) ++tile;
-        if (b.material == Material::AsphaltWet) { ++road; CHECK(b.topHeight() == Approx(0.02f)); }
+        if (b.material == Material::Steel && b.visible && b.topHeight() == Approx(0.02f)) ++road;
     }
     CHECK(tile == 1);
-    CHECK(road >= 3);
+    CHECK(road == 3);                                   // the main road and the two spurs
+}
+
+TEST_CASE("The pass has a cold white fog, not the tan haze of the other levels", "[whiteout][environment][fog]") {
+    const LevelLoad r = loadWhiteout();
+    REQUIRE(r.clean());
+    const Environment& e = r.level.environment;
+    CHECK(e.fog != Environment::kDefaultFog);
+    const float hi = std::max({e.fog.r, e.fog.g, e.fog.b}), lo = std::min({e.fog.r, e.fog.g, e.fog.b});
+    CHECK(lo >= 0.7f);                                  // near white: every channel bright
+    CHECK((hi - lo) / hi <= 0.15f);                     // low saturation: grey-white, not a tint
+    CHECK(e.fog.b >= e.fog.r);                          // and cold: no warmer than it is blue
+    const Rgb sky = e.zenith();
+    CHECK(sky.r >= 0.5f);                               // the sky overhead is pale too: no dark lid over a white horizon
+    CHECK(sky.b >= 0.5f);
+    CHECK(sanitized(e) == e);                           // already within every limit
+    CHECK(e.farPlaneIsHidden());                        // the fog still hides the far plane
+
+    // Every other shipped level keeps the old horizon exactly.
+    for (const char* id : {"level01_escape", "kodiak_hub", "kodiak_range", "kodiak_island"}) {
+        INFO(id);
+        const LevelLoad o = loadLevelFile(levelPath(kAssets, id));
+        REQUIRE(o.clean());
+        CHECK(o.level.environment.fog == Environment::kDefaultFog);
+        CHECK(o.level.environment.zenith() == Environment::kDefaultZenith);
+    }
+}
+
+TEST_CASE("The pass road is dark and stays clear of snow, so it shows against the white ground", "[whiteout][material][fog]") {
+    const LevelLoad r = loadWhiteout();
+    REQUIRE(r.clean());
+    const Block* ground = nullptr;
+    std::vector<const Block*> roads;
+    for (const Block& b : r.level.world.blocks()) {
+        if (b.topHeight() == Approx(0.02f) && b.visible) roads.push_back(&b);
+        if (b.material == Material::SnowPacked && b.topHeight() == Approx(0.0f) && b.max.x - b.min.x > 300.0f) ground = &b;
+    }
+    REQUIRE(ground != nullptr);
+    REQUIRE(roads.size() == 3);
+    const auto luma = [](glm::vec3 c) { return 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b; };
+    for (const Block* b : roads) {
+        INFO("road block " << b->min.x << "," << b->min.y);
+        CHECK(b->material != ground->material);          // not the snow's material
+        CHECK_FALSE(accumulatesSnow(b->material));        // snow=1 cannot bury it (it buried the tinted asphalt)
+        CHECK(luma(b->color) < 0.6f * luma(ground->color));   // and clearly darker than the ground it lies on
+    }
+    CHECK(r.level.environment.snow == 1.0f);
 }
 
 // ---------------------------------------------------------------------------

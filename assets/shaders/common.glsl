@@ -73,10 +73,14 @@ vec3 noiseGrad(vec3 p, float freq) {
 // ---- sky --------------------------------------------------------------------
 
 // Dusty, low-sun overcast. Used for the backdrop, ambient light, reflections
-// and distance haze so they all agree.
+// and distance haze so they all agree. The two colours come from the level's
+// Environment (the defaults are the original 0.10,0.14,0.22 and 0.62,0.42,0.34).
+uniform vec3 uSkyHorizon;
+uniform vec3 uSkyZenith;
+
 vec3 skyColor(vec3 d, vec3 sunDir) {
-    vec3 zenith  = vec3(0.10, 0.14, 0.22);
-    vec3 horizon = vec3(0.62, 0.42, 0.34);
+    vec3 zenith  = uSkyZenith;
+    vec3 horizon = uSkyHorizon;
     vec3 ground  = vec3(0.07, 0.065, 0.06);
 
     vec3 col = mix(horizon, zenith, pow(clamp(d.y, 0.0, 1.0), 0.45));

@@ -25,7 +25,7 @@
 # Format reference: src/game/Level.hpp.
 
 level name=kodiak_whiteout next_level=kodiak_hub next_spawn=from_kodiak_whiteout transition_type=level briefing=whiteout_outro
-environment visibility=320 far=450 shadow=70 snow=1 ambience=outdoor
+environment visibility=320 far=450 shadow=70 snow=1 ambience=outdoor fog=0.80,0.84,0.88
 
 spawn pos=0,0.02,60 yaw=0
 spawn name=from_kodiak_hub pos=0,0.02,60 yaw=0
@@ -52,9 +52,11 @@ block min=-170,40 max=-135,75 top=3 color=0.30,0.32,0.34 mat=concrete_worn
 block min=-163,47 max=-142,68 top=6 color=0.90,0.92,0.95 mat=snow_packed
 
 # ---- The road: the whole length of the pass, and the two spurs to the optional garrisons ----
-block min=-5,-390 max=5,85 top=0.02 mat=asphalt_wet
-block min=-40,-74 max=-5,-66 top=0.02 mat=asphalt_wet
-block min=5,-194 max=45,-186 top=0.02 mat=asphalt_wet
+# Dark steel, not asphalt: with snow=1 snow settles on every weathered material (tarmac included) and would hide the road.
+# Steel takes no snow, so the road stays a dark ribbon against the white ground and the white fog (fog= below the level record).
+block min=-5,-390 max=5,85 top=0.02 color=0.30,0.30,0.33 mat=steel
+block min=-40,-74 max=-5,-66 top=0.02 color=0.30,0.30,0.33 mat=steel
+block min=5,-194 max=45,-186 top=0.02 color=0.30,0.30,0.33 mat=steel
 
 # ---- The arrival: a prompt, a checkpoint, a pickup or two, and the gate back to the hub ----
 block min=-3.8,84 max=-3,84.6 top=4.2 color=0.3,2.4,3 mat=portal

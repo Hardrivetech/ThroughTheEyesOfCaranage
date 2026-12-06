@@ -346,6 +346,12 @@ bool parseEnvironment(Record& r, LevelData& level) {
                std::to_string(static_cast<int>(Environment::kMaxShadow)) + " metres");
     e.snow = r.number("snow", e.snow);
     if (!r.failed() && (e.snow < 0.0f || e.snow > 1.0f)) r.fail("'snow' must be between 0 and 1");
+    // `fog=r,g,b`: each channel 0..1 (out of range is clamped; a bad number rejects the line).
+    if (r.has("fog")) {
+        const glm::vec3 f = r.vec3("fog", glm::vec3(0.0f), false);
+        e.fog = {fogChannel(f.x, Environment::kDefaultFog.r), fogChannel(f.y, Environment::kDefaultFog.g),
+                 fogChannel(f.z, Environment::kDefaultFog.b)};
+    }
     if (const auto a = r.raw("ambience")) {
         if (*a == "outdoor")     e.ambience = Ambience::Outdoor;
         else if (*a == "indoor") e.ambience = Ambience::Indoor;

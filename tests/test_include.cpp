@@ -731,7 +731,14 @@ TEST_CASE("Bad environment records are reported and ignored", "[environment][mal
         {"environment shadow=1",                     "'shadow' must be between"},
         {"environment shadow=5000",                  "'shadow' must be between"},
         {"environment shadow=wide",                  "not a number"},
-        {"environment fog=3",                        "unknown key 'fog'"},
+        {"environment fogg=1,1,1",                   "unknown key 'fogg'"},
+        {"environment fog=3",                        "'fog' needs 3 comma-separated numbers"},
+        {"environment fog=0.8,0.8",                  "'fog' needs 3 comma-separated numbers"},
+        {"environment fog=1,1,1,1",                  "'fog' needs 3 comma-separated numbers"},
+        {"environment fog=a,b,c",                    "'fog' has a bad number"},
+        {"environment fog=nan,0.5,0.5",              "'fog' has a bad number"},
+        {"environment fog=0.5,inf,0.5",              "'fog' has a bad number"},
+        {"environment fog=,,",                       "'fog' has a bad number"},
     };
     for (const Bad& c : cases) {
         INFO("line: " << c.line);
@@ -747,6 +754,92 @@ TEST_CASE("Bad environment records are reported and ignored", "[environment][mal
         CHECK(anyIssue(r, "duplicate 'environment'"));
         CHECK(r.level.environment.farPlane == 400.0f);
     }
+}
+
+TEST_CASE("The environment record sets the fog colour; without it the old horizon is used", "[environment][parse][fog]") {
+    const LevelLoad r = parseLevel(std::string(kBase) + "environment visibility=320 far=450 fog=0.80,0.84,0.88\n");
+    REQUIRE(r.issues.empty());
+    CHECK(r.level.environment.fog == Rgb{0.80f, 0.84f, 0.88f});
+    CHECK(r.level.environment.haze == Approx(3.0f / 320.0f));       // the other keys are unaffected
+    CHECK(r.level.environment.fog != Environment::kDefaultFog);
+
+    const LevelLoad none = parseLevel(std::string(kBase) + "environment visibility=320 far=450\n");
+    REQUIRE(none.issues.empty());
+    CHECK(none.level.environment.fog == Environment::kDefaultFog);   // key missing: the colour every level always had
+    CHECK(parseLevel(kBase).level.environment.fog == Environment::kDefaultFog);
+    CHECK(Environment::kDefaultFog == Rgb{0.62f, 0.42f, 0.34f});
+
+    // Only fog is set: it is still a whole environment with the default view distances.
+    const LevelLoad only = parseLevel(std::string(kBase) + "environment fog=0.5,0.5,0.5\n");
+    REQUIRE(only.issues.empty());
+    CHECK(only.level.hasEnvironment);
+    CHECK(only.level.environment.farPlane == Environment::kDefaultFarPlane);
+    CHECK(only.level.environment.fog == Rgb{0.5f, 0.5f, 0.5f});
+}
+
+TEST_CASE("An out-of-range fog colour is clamped, not rejected", "[environment][parse][fog]") {
+    const LevelLoad r = parseLevel(std::string(kBase) + "environment fog=2,-1,0.5\n");
+    CHECK(r.issues.empty());
+    CHECK(r.level.environment.fog == Rgb{1.0f, 0.0f, 0.5f});
+    const LevelLoad big = parseLevel(std::string(kBase) + "environment fog=1e30,-1e30,0\n");
+    CHECK(big.issues.empty());
+    CHECK(big.level.environment.fog == Rgb{1.0f, 0.0f, 0.0f});
+}
+
+TEST_CASE("A bad fog line is reported with its line and skips only that line", "[environment][malformed][fog]") {
+    // The bad environment line is dropped (so it does not count as the one environment record), the lines around it load.
+    const LevelLoad r = parseLevel(std::string(kBase) +
+        "environment fog=oops\n"                           // line 4: rejected
+        "enemy pos=1,0,0 type=melee\n"                      // line 5: fine
+        "environment visibility=500 far=600 fog=0.7,0.7,0.8\n");   // line 6: a good one still applies
+    int bad = 0;
+    for (const rec::Issue& i : r.issues) {
+        if (i.line == 4) { ++bad; CHECK(mentions(i.message, "'fog' needs 3 comma-separated numbers")); }
+        else FAIL_CHECK("unexpected issue on line " << i.line << ": " << i.message);
+    }
+    CHECK(bad == 1);
+    CHECK(r.level.enemies.size() == 1);
+    CHECK(r.level.environment.fog == Rgb{0.7f, 0.7f, 0.8f});
+    CHECK(r.level.environment.farPlane == 600.0f);
+
+    // In a file on disk the message carries the file name and the line.
+    const rec::Issue first = r.issues.front();
+    CHECK(rec::describe(first, "x.lvl").rfind("x.lvl:4:", 0) == 0);
+}
+
+TEST_CASE("The default fog colour gives exactly the old sky; a custom one pulls the sky overhead with it", "[environment][fog]") {
+    const Environment d;
+    CHECK(d.zenith() == Rgb{0.10f, 0.14f, 0.22f});                  // the original overhead colour, bit for bit
+    CHECK(d.fog == Rgb{0.62f, 0.42f, 0.34f});
+    Environment white;
+    white.fog = {0.80f, 0.84f, 0.88f};
+    const Rgb z = white.zenith();
+    CHECK(z.r > d.zenith().r);                                      // lighter than the dark overhead
+    CHECK(z.g > d.zenith().g);
+    CHECK(z.b > d.zenith().b);
+    CHECK(z.r <= white.fog.r);                                      // but never past the fog
+    CHECK(z.b <= white.fog.b);
+    CHECK(d.zenith() != white.zenith());
+}
+
+TEST_CASE("sanitized() keeps the fog colour in 0..1 and replaces NaN with the default channel", "[environment][fog]") {
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const float inf = std::numeric_limits<float>::infinity();
+    Environment e;
+    e.fog = {nan, 2.0f, -3.0f};
+    const Environment s = sanitized(e);
+    CHECK(s.fog.r == Environment::kDefaultFog.r);                   // NaN: the default for that channel
+    CHECK(s.fog.g == 1.0f);
+    CHECK(s.fog.b == 0.0f);
+    e.fog = {inf, -inf, nan};
+    const Environment t = sanitized(e);
+    CHECK(t.fog == Rgb{1.0f, 0.0f, Environment::kDefaultFog.b});
+    e.fog = {nan, nan, nan};
+    CHECK(sanitized(e).fog == Environment::kDefaultFog);
+    Environment fine;
+    fine.fog = {0.2f, 0.4f, 0.6f};
+    CHECK(sanitized(fine) == fine);                                 // a valid colour is left alone
+    CHECK(std::isfinite(sanitized(e).zenith().r));
 }
 
 TEST_CASE("A far plane that shows the edge of the world is warned about", "[environment]") {
@@ -939,6 +1032,7 @@ TEST_CASE("kodiak_island has fog that hides its far plane", "[island][environmen
     CHECK(e.visibility() < e.farPlane);
     CHECK(e.shadowRadius > Environment::kDefaultShadowRadius);       // bigger than a corridor's, for open ground
     CHECK(sanitized(e) == e);                                        // already within every limit
+    CHECK(e.fog == Environment::kDefaultFog);                        // and the old horizon colour
 }
 
 TEST_CASE("The other shipped levels keep the old fog and shadow values", "[island][environment]") {
